@@ -1,0 +1,14 @@
+.bloop/
+.bsp/
+.scala-build/
+.metals/
+.vscode/
+.idea/
+target/
+**/target/
+data/
+/clankers
+/clankers-native
+bin/agy*
+*.log
+.DS_Store

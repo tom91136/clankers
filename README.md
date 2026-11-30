@@ -1,0 +1,127 @@
+# Clankers
+
+A quota usage dashboard for Claude Code, Codex, Antigravity (`agy`), and OpenCode subscriptions.
+
+Providers start a quota window at the first prompt, so an account left idle after a reset loses that time. Clankers
+starts the next window by sending a one-line prompt to a cheap model as soon as the last one resets.
+
+## Features
+
+- Usage against elapsed time for every quota window, with the trend and rate across each one
+- Multiple accounts per provider, each with an isolated CLI profile
+- Sign-in from the dashboard
+- Automatic kicks for expired windows
+- A plain-text usage table for coding agents, and an OpenAPI description of the rest of the API
+- Runs on the JVM, and also compiles with Scala Native
+
+## Quick start
+
+Follow the notes of the latest release, whose `Dockerfile` downloads that release. To run from source instead, clone the
+project and then in project root:
+
+```bash
+sbt dist
+docker compose up --build
+```
+
+Open the dashboard at `http://localhost:8080` and sign in to each account. The API reference is at `/docs`. Set
+`HOST`, `PORT`, or `CLANKERS_DATA_DIR` to override the defaults.
+
+## Signing in
+
+All accounts start signed out:
+
+| Provider | Steps |
+|---|---|
+| Claude | Open the page, then paste the code it shows |
+| Codex | Open the page and enter the code from the dashboard, or add an API key |
+| Antigravity | Open the page, then paste the code it shows within 60 seconds |
+| OpenCode | Open the page and enter the code for the Console, or add a Go API key |
+
+Outside the container, Antigravity sign-in needs `script` from util-linux.
+
+To reuse existing logins instead, copy them into the data directory and restart:
+
+| Source | Destination under `data/profiles/` |
+|---|---|
+| `~/.claude/.credentials.json` | `claude-primary/.claude/.credentials.json` |
+| `~/.codex/auth.json` | `codex-primary/.codex/auth.json` |
+| `~/.gemini/antigravity-cli/antigravity-oauth-token` | `agy-primary/.gemini/antigravity-cli/antigravity-oauth-token` |
+
+`agy` only writes that token file without a keyring, so log in with
+`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent agy`. OpenCode keeps credentials in a database, so import them into
+the account's profile:
+
+```bash
+opencode auth export | docker compose exec -T -e HOME=/app/data/profiles/<id> clankers opencode auth import --standalone
+```
+
+## Automatic kicks
+
+| Provider | Pools kicked |
+|---|---|
+| Claude | 5-hour, or weekly all-models on accounts without a 5-hour limit |
+| Codex | The main limit's primary window |
+| Antigravity | 5-hour pools and Argon |
+| OpenCode | Go 5-hour and free |
+
+Clankers skips a kick while the window is running, unless you force it.
+
+## Agent skill
+
+[SKILL.md](SKILL.md) teaches coding agents to read the usage table at `/api/usage`. Install it with your server's URL:
+
+```bash
+url=http://localhost:8080
+# Claude Code and OpenCode read ~/.claude/skills, Codex and Antigravity read ~/.agents/skills
+for dir in ~/.claude/skills ~/.agents/skills; do
+  mkdir -p "$dir/clankers-usage"
+  sed "s|http://localhost:8080|$url|g" SKILL.md > "$dir/clankers-usage/SKILL.md"
+done
+```
+
+## How to build
+
+Prerequisites:
+
+- JDK 25 and sbt
+- Node for the Scala.js tests
+- clang, libidn2, and OpenSSL for Scala Native
+- The provider CLIs on the `PATH` to run the server outside the container
+
+Clone the project and then in project root:
+
+```bash
+# run all tests
+sbt testFull
+# run the server, restarting it on each change
+sbt ~reStart
+# stop it
+sbt reStop
+# format
+sbt 'scalafmtAll; scalafmtSbt'
+# link the native binary
+sbt backendNative/nativeLink
+```
+
+The `bonsai` checks only load where `sbt-bonsai` is published to `~/.ivy2/local`, so CI skips them:
+
+```bash
+sbt 'Test/compile; bonsaiAnalyse; scalafixAll --check'
+```
+
+## Licence
+
+    Copyright 2026 Wei-Chen Lin
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.

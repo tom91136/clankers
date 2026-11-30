@@ -1,0 +1,12 @@
+services:
+  clankers:
+    build:
+      context: ./target/dist
+      args:
+        ZIP: clankers-*.zip
+    container_name: clankers-usage-tracker
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
