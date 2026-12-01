@@ -198,7 +198,7 @@ class ClankersSuite extends CatsEffectSuite {
   test("Agents configuration and default dumb models") {
     assertEquals(ClaudeAgent.defaultModel, "haiku")
     assertEquals(CodexAgent.defaultModel, "gpt-reserve")
-    assertEquals(AgyAgent.defaultModel, "gemini-3.8-flash-low")
+    assertEquals(AgyAgent.defaultModel, "")
 
     assertEquals(Store.agentFor(Provider.Claude).binaryName, "claude")
     assertEquals(Store.agentFor(Provider.Codex).binaryName, "codex")
@@ -536,8 +536,7 @@ class ClankersSuite extends CatsEffectSuite {
         autoKickEnabled = true
       )
       pools = AgyAgent.pools(agyAcc)
-      _     = assertEquals(pools.size, 3)
-      _     = assertEquals(pools.map(_.id), List("gemini", "claude", "argon"))
+      _     = assertEquals(pools.map(_.id), List("gemini", "claude"))
 
       status1 = store.computeWindowStatus(agyAcc, System.currentTimeMillis())
       _       = assertEquals(status1.needsKick, true)
@@ -547,20 +546,15 @@ class ClankersSuite extends CatsEffectSuite {
         windowStartedAtEpochMs = Some(now - 10000L),
         windowResetAtEpochMs = Some(now + 18000000L)
       )
-      partiallyKickedAcc =
-        agyAcc.copy(pools = List(geminiActivePool, pools.find(_.id == "claude").get, pools.find(_.id == "argon").get))
-      status2 = store.computeWindowStatus(partiallyKickedAcc, now)
-      _       = assertEquals(status2.needsKick, true)
+      partiallyKickedAcc = agyAcc.copy(pools = List(geminiActivePool, pools.find(_.id == "claude").get))
+      status2            = store.computeWindowStatus(partiallyKickedAcc, now)
+      _                  = assertEquals(status2.needsKick, true)
 
       claudeActivePool = pools.find(_.id == "claude").get.copy(
         windowStartedAtEpochMs = Some(now - 10000L),
         windowResetAtEpochMs = Some(now + 18000000L)
       )
-      argonActivePool = pools.find(_.id == "argon").get.copy(
-        windowStartedAtEpochMs = Some(now - 10000L),
-        windowResetAtEpochMs = Some(now + 604800000L)
-      )
-      allActiveAcc = agyAcc.copy(pools = List(geminiActivePool, claudeActivePool, argonActivePool))
+      allActiveAcc = agyAcc.copy(pools = List(geminiActivePool, claudeActivePool))
       status3      = store.computeWindowStatus(allActiveAcc, now)
       _            = assertEquals(status3.isActive, true)
       _            = assertEquals(status3.needsKick, false)

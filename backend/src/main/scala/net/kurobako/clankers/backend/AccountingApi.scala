@@ -223,7 +223,7 @@ class AccountingApi(
       .out(jsonBody[KickResponse])
       .summary("Kick Account (Initiate Window)")
       .description(
-        "Sends a minimal prompt to the lowest effort dumb model (e.g. haiku, gpt-reserve, gemini-3.8-flash-low) to start the usage window."
+        "Sends a minimal prompt to the lowest effort dumb model (e.g. haiku, gpt-reserve, the smallest agy model) to start the usage window."
       )
       .tag("Kick Service")
       .serverLogic((id, req) => kickService.executeKick(id, req))

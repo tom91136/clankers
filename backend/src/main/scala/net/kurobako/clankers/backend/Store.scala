@@ -201,7 +201,7 @@ object Store {
         id = s"${provider.slug}-primary",
         displayName = s"${agent.title} Primary",
         provider = provider,
-        kickModel = Some(agent.defaultModel)
+        kickModel = Some(agent.defaultModel).filter(_.nonEmpty)
       )
     }
 
@@ -310,7 +310,7 @@ class Store(
           displayName = req.displayName,
           provider = req.provider,
           autoKickEnabled = req.autoKickEnabled.getOrElse(true),
-          kickModel = req.kickModel.orElse(Some(agent.defaultModel)),
+          kickModel = req.kickModel.orElse(Some(agent.defaultModel).filter(_.nonEmpty)),
           kickPrompt = req.kickPrompt.getOrElse(Account.DefaultKickPrompt),
           customEnv = req.customEnv.getOrElse(Map.empty)
         )

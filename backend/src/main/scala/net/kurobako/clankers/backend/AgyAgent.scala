@@ -18,7 +18,7 @@ object AgyAgent extends Agent {
   override val title: String      = "Antigravity"
   override val binaryName: String = "agy"
 
-  private case class Family(poolId: String, seedName: String, model: String)
+  private case class Family(poolId: String, seedName: String)
 
   private case class Token(
       @key("id_token_email") email: Option[String] = None,
@@ -48,24 +48,15 @@ object AgyAgent extends Agent {
 
   private case class UsageReply(command: Option[SlashCommand] = None) derives ReadWriter
 
-  private val Gemini = Family("gemini", "Gemini Models", "gemini-3.8-flash-low")
-  private val Claude = Family("claude", "Claude and GPT Models", "claude-sonnet-5-5-low")
-  private val Argon  = Family("argon", "Gemini 4 Argon", "gemini-4-argon-low")
+  private val Gemini = Family("gemini", "Gemini Models")
+  private val Claude = Family("claude", "Claude and GPT Models")
 
-  override val defaultModel: String = Gemini.model
+  override val defaultModel: String = ""
 
   private val LoginUrl = """https://accounts\.google\.com/\S+""".r
 
-  override def seedPools(account: Account): List[QuotaPool] = {
-    def extra(family: Family, windowMinutes: Long) =
-      QuotaPool(family.poolId, family.seedName, family.model, windowMinutes, autoKickEnabled = account.autoKickEnabled)
-
-    List(
-      primaryPool(account, Gemini.poolId, Gemini.seedName, SessionWindowMinutes),
-      extra(Claude, SessionWindowMinutes),
-      extra(Argon, WeeklyWindowMinutes)
-    )
-  }
+  override def seedPools(account: Account): List[QuotaPool] =
+    List(Gemini, Claude).map(f => primaryPool(account, f.poolId, f.seedName, SessionWindowMinutes))
 
   override def configDir(profileDir: Path): Path = profileDir / ".gemini"
 
@@ -100,7 +91,8 @@ object AgyAgent extends Agent {
 
   override def executeKick(account: Account, profileDir: Path, prompt: String, model: String): IO[KickResult] =
     kick(account, profileDir) { cli =>
-      cli.inProfile("-p", prompt, "--model", model, "--effort", "low", "--output-format", "json")
+      val choice = if (model.isEmpty) Nil else List("--model", model)
+      cli.inProfile(List("-p", prompt) ++ choice ++ List("--output-format", "json")*)
     } { (res, out) =>
       if (res.exitCode == 0) jsonReply[Reply](out)
       else failedKick(res, out)
@@ -134,7 +126,15 @@ object AgyAgent extends Agent {
   override protected def signOut(account: Account, profileDir: Path): IO[Unit] =
     List(apiKeyFile(profileDir), tokenFile(profileDir)).traverse_(deleteQuietly(_))
 
-  private def parseUsage(reply: UsageReply, nowMs: Long): List[PoolUsage] =
+  // agy lists each family from its largest model to its smallest
+  private def smallestModel(listing: String, family: Family): Option[String] =
+    listing.linesIterator
+      .map(_.takeWhile(!_.isWhitespace))
+      .filter(id => id.startsWith(s"${family.poolId}-") && id.endsWith("-low"))
+      .toList
+      .lastOption
+
+  private def parseUsage(reply: UsageReply, models: String, nowMs: Long): List[PoolUsage] =
     for {
       group <- reply.command.flatMap(_.data).flatMap(_.groups).toList.flatten
       name = group.name.getOrElse("")
@@ -145,18 +145,16 @@ object AgyAgent extends Agent {
     } yield {
       val weekly  = bucket.window.exists(_.equalsIgnoreCase("weekly")) || id.contains("weekly")
       val minutes = if (weekly) WeeklyWindowMinutes else SessionWindowMinutes
-      val argon   = name.toLowerCase.contains(Argon.poolId) || id.contains(Argon.poolId)
-      val family  =
-        if (argon) Argon else if (name.toLowerCase.contains(Gemini.poolId)) Gemini else Claude
+      val family  = if (name.toLowerCase.contains(Gemini.poolId)) Gemini else Claude
       PoolUsage(
-        poolId = if (weekly && !argon) s"${family.poolId}-weekly" else family.poolId,
+        poolId = if (weekly) s"${family.poolId}-weekly" else family.poolId,
         poolName = s"${name.replaceAll("(?i) models$", "")} ${windowLabel(minutes)} limit",
         windowResetAtEpochMs =
           Try(Instant.parse(resetTime).toEpochMilli).getOrElse(nowMs + SessionWindowMinutes * 60000L),
         remainingFraction = remaining,
         windowMinutes = minutes,
-        autoKickEnabled = argon || !weekly,
-        model = Some(family.model)
+        autoKickEnabled = !weekly,
+        model = smallestModel(models, family)
       )
     }
 
@@ -164,12 +162,15 @@ object AgyAgent extends Agent {
     cliFor(account, profileDir) match {
       case None      => IO.pure(Nil)
       case Some(cli) =>
-        val command = cli.inProfile("-p", "/usage", "--output-format", "json")
-        IO.realTime.map(_.toMillis).flatMap { now =>
-          ProcessRunner.run(command, timeout = 15.seconds).map { res =>
-            val out = res.output
-            if (res.exitCode == 0) decode[UsageReply](out).toList.flatMap(parseUsage(_, now)) else Nil
-          }
+        val usage  = cli.inProfile("-p", "/usage", "--output-format", "json")
+        val models = cli.inProfile("models")
+        (
+          IO.realTime.map(_.toMillis),
+          ProcessRunner.run(usage, timeout = 15.seconds),
+          ProcessRunner.run(models, timeout = 10.seconds)
+        ).mapN { (now, res, listed) =>
+          val listing = if (listed.exitCode == 0) listed.output else ""
+          if (res.exitCode == 0) decode[UsageReply](res.output).toList.flatMap(parseUsage(_, listing, now)) else Nil
         }.handleError(_ => Nil)
     }
 

@@ -62,7 +62,7 @@ opencode auth export | docker compose exec -T -e HOME=/app/data/profiles/<id> cl
 |---|---|
 | Claude | 5-hour, or weekly all-models on accounts without a 5-hour limit |
 | Codex | The main limit's primary window |
-| Antigravity | 5-hour pools and Argon |
+| Antigravity | 5-hour pools |
 | OpenCode | Go 5-hour and free |
 
 Clankers skips a kick while the window is running, unless you force it.
