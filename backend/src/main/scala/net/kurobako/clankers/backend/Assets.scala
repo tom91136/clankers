@@ -1,10 +1,10 @@
 package net.kurobako.clankers.backend
 
 import cats.effect.IO
-import cats.syntax.all.*
-import fs2.io.readInputStream
+import java.nio.charset.StandardCharsets
 import net.kurobako.clankers.shared.IconDirectory
 import net.kurobako.clankers.shared.Provider
+import scala.util.Using
 import sttp.model.MediaType
 import sttp.model.StatusCode
 import sttp.tapir.*
@@ -14,35 +14,37 @@ object Assets {
 
   private case class Format(mediaType: MediaType) extends CodecFormat
 
-  private def text(format: CodecFormat) = stringBodyUtf8AnyFormat(Codec.string.format(format))
+  private def bytes(mediaType: MediaType): EndpointIO.Body[Array[Byte], Array[Byte]] =
+    EndpointIO.Body(RawBodyType.ByteArrayBody, Codec.byteArray.format(Format(mediaType)), EndpointIO.Info.empty)
 
-  private val Javascript = text(CodecFormat.TextJavascript())
-  private val Stylesheet = text(Format(MediaType("text", "css")))
-  private val Svg        = text(Format(MediaType("image", "svg+xml")))
+  private def text(mediaType: MediaType) = bytes(mediaType.charset(StandardCharsets.UTF_8))
 
-  private def read(file: String): IO[Option[String]] =
-    IO.blocking(Option(getClass.getResourceAsStream(s"/static/$file"))).flatMap(_.traverse { stream =>
-      readInputStream(IO.pure(stream), 8192).through(fs2.text.utf8.decode).compile.string
-    })
+  private val Html       = text(MediaType.TextHtml)
+  private val Javascript = text(MediaType.TextJavascript)
+  private val Stylesheet = text(MediaType.TextCss)
+  private val Plain      = text(MediaType.TextPlain)
+  private val Svg        = bytes(MediaType("image", "svg+xml"))
 
   private def asset(
       path: EndpointInput[Unit],
       file: String,
-      body: EndpointIO.Body[String, String],
+      body: EndpointIO.Body[Array[Byte], Array[Byte]],
       summary: String
-  ): ServerEndpoint[Any, IO] =
+  ): ServerEndpoint[Any, IO] = {
+    lazy val content = Option(getClass.getResourceAsStream(s"/static/$file")).map(Using.resource(_)(_.readAllBytes()))
     endpoint.get
       .in(path)
       .out(body)
       .errorOut(statusCode(StatusCode.NotFound))
       .summary(summary)
-      .serverLogic(_ => read(file).map(_.toRight(())))
+      .serverLogic(_ => IO.blocking(content.toRight(())))
+  }
 
   val Endpoints: List[ServerEndpoint[Any, IO]] = List(
-    asset("", "index.html", htmlBodyUtf8, "Dashboard"),
-    asset("docs", "docs.html", htmlBodyUtf8, "Interactive Swagger UI"),
+    asset("", "index.html", Html, "Dashboard"),
+    asset("docs", "docs.html", Html, "Interactive Swagger UI"),
     asset("app.js", "main.js", Javascript, "Dashboard JavaScript Bundle"),
-    asset("main.js.map", "main.js.map", stringBody, "Dashboard JavaScript Source Map"),
+    asset("main.js.map", "main.js.map", Plain, "Dashboard JavaScript Source Map"),
     asset("styles.css", "styles.css", Stylesheet, "Dashboard Stylesheet")
   ) ++ Provider.values.map { p =>
     asset(IconDirectory / p.iconFile, s"$IconDirectory/${p.iconFile}", Svg, s"$p Logo")

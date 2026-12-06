@@ -1,5 +1,6 @@
 import sbtcrossproject.CrossPlugin.autoImport.CrossType
 import sbtcrossproject.CrossPlugin.autoImport.crossProject
+import scala.scalanative.build.GC
 import scala.scalanative.build.LTO
 import scala.scalanative.build.Mode
 
@@ -154,6 +155,7 @@ lazy val backend = crossProject(NativePlatform, JVMPlatform)
         ))
         .withMode(Mode.releaseFast)
         .withLTO(LTO.thin)
+        .withGC(GC.boehm)
     }
   })
 

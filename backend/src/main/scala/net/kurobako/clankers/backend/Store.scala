@@ -32,8 +32,17 @@ object Store {
       lastKicks: Map[String, KickResultSummary] = Map.empty,
       authCache: Map[String, AuthState] = Map.empty,
       usage: Map[(String, String), Vector[UsagePace.Sample]] = Map.empty,
+      paced: Map[(String, String), Paced] = Map.empty,
       unsavedUsage: Vector[UsagePace.Entry] = Vector.empty,
       usageFailingSince: Map[String, Long] = Map.empty
+  )
+
+  case class Paced(
+      samples: Vector[UsagePace.Sample],
+      startMs: Long,
+      resetMs: Long,
+      pace: List[Option[Double]],
+      used: List[Option[Double]]
   )
 
   object UsagePace {
@@ -108,11 +117,14 @@ object Store {
       .drain
 
   private def writeAtomically(target: Path, content: String): IO[Unit] =
+    writeAtomically(target, fs2.Stream.emit(content))
+
+  private def writeAtomically(target: Path, content: fs2.Stream[IO, String]): IO[Unit] =
     Files[IO]
       .tempFile(target.parent, target.fileName.toString, TempSuffix, None)
       .use { temp =>
         Files[IO].setPosixPermissions(temp, DataPermissions) >>
-          fs2.Stream.emit(content).through(Files[IO].writeUtf8(temp, Flags(Flag.Write, Flag.Sync))).compile.drain >>
+          content.through(Files[IO].writeUtf8(temp, Flags(Flag.Write, Flag.Sync))).compile.drain >>
           Files[IO].move(temp, target, CopyFlags(CopyFlag.AtomicMove, CopyFlag.ReplaceExisting))
       }
 
@@ -120,12 +132,15 @@ object Store {
 
   private def loadUsage(file: Path, accounts: Set[String], sinceMs: Long): IO[Vector[UsagePace.Entry]] =
     Files[IO].exists(file).ifM(
-      Files[IO].readUtf8Lines(file).compile.toVector.flatMap { lines =>
-        val kept = lines
-          .flatMap(line => Try(read[UsagePace.Entry](line)).toOption)
-          .filter(e => accounts(e.account) && e.sample.epochMs >= sinceMs)
-        writeAtomically(file, kept.map(write(_) + "\n").mkString).as(kept)
-      },
+      Files[IO]
+        .readUtf8Lines(file)
+        .mapFilter(line => Try(read[UsagePace.Entry](line)).toOption)
+        .filter(e => accounts(e.account) && e.sample.epochMs >= sinceMs)
+        .compile
+        .toVector
+        .flatTap { kept =>
+          writeAtomically(file, fs2.Stream.emits(kept).chunkLimit(1024).unchunks.map(write(_) + "\n"))
+        },
       IO.pure(Vector.empty)
     )
 
@@ -530,16 +545,35 @@ class Store(
     agents(account.provider).getAuthStatus(account, getProfileDir(account))
       .flatTap(status => updateAuthCache(account.id, Store.authState(status)))
 
-  private def accounting(account: Account, state: Store.State, auth: AuthState, nowMs: Long): AccountAccounting = {
-    val pools = poolsOf(account).map { p =>
+  private def paced(key: (String, String), startMs: Long, resetMs: Long): IO[Store.Paced] =
+    stateRef.modify { s =>
+      val samples = s.usage.getOrElse(key, Vector.empty)
+      s.paced.get(key).filter(p => p.samples.eq(samples) && p.startMs == startMs && p.resetMs == resetMs) match {
+        case Some(hit) => (s, hit)
+        case None      =>
+          val series = pace.series(samples, startMs, resetMs)
+          val fresh  = Store.Paced(samples, startMs, resetMs, series, pace.usedSeries(samples, startMs, resetMs))
+          (s.copy(paced = s.paced.updated(key, fresh)), fresh)
+      }
+    }
+
+  private def accounting(account: Account, state: Store.State, auth: AuthState, nowMs: Long): IO[AccountAccounting] =
+    poolsOf(account).traverse { p =>
       val status = computePoolStatus(p, account.autoKicks, nowMs)
       (p.windowStartedAtEpochMs, p.windowResetAtEpochMs) match {
         case (Some(start), Some(reset)) =>
-          val samples = state.usage.getOrElse((account.id, p.id), Vector.empty)
-          PoolAccounting(p, status, pace.series(samples, start, reset), pace.usedSeries(samples, start, reset))
-        case _ => PoolAccounting(p, status)
+          paced((account.id, p.id), start, reset).map(h => PoolAccounting(p, status, h.pace, h.used))
+        case _ => IO.pure(PoolAccounting(p, status))
       }
-    }
+    }.map(accounting(account, state, auth, nowMs, _))
+
+  private def accounting(
+      account: Account,
+      state: Store.State,
+      auth: AuthState,
+      nowMs: Long,
+      pools: List[PoolAccounting]
+  ): AccountAccounting =
     AccountAccounting(
       account,
       computeWindowStatus(account, nowMs),
@@ -549,7 +583,6 @@ class Store(
       state.usageFailingSince.get(account.id),
       agents(account.provider).signInMethods(auth)
     )
-  }
 
   def getAccountAccounting(account: Account): IO[AccountAccounting] =
     for {
@@ -557,7 +590,8 @@ class Store(
       state <- stateRef.get
       auth  <- state.authCache.get(account.id)
         .fold(refreshAuth(account).map(Store.authState(_)))(IO.pure(_))
-    } yield accounting(account, state, auth, now)
+      result <- accounting(account, state, auth, now)
+    } yield result
 
   def getUnifiedOverview(schedulerActive: Boolean, checkIntervalSecs: Long): IO[UnifiedOverview] =
     for {
