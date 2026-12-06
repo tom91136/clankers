@@ -3,7 +3,7 @@ services:
     build:
       context: ./target/dist
       args:
-        ZIP: clankers-*.zip
+        BIN: clankers-*-linux-x86_64
     container_name: clankers-usage-tracker
     restart: unless-stopped
     ports:

@@ -18,6 +18,8 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      MUSL_SYSROOT: ${{ github.workspace }}/target/musl-sysroot
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -35,7 +37,8 @@ jobs:
       - name: Install Native build prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libidn2-dev libssl-dev
+          sudo apt-get install -y clang lld
+          project/musl-sysroot.sh "$MUSL_SYSROOT"
 
       - name: Check formatting
         run: sbt --batch '; scalafmtCheckAll ; scalafmtSbtCheck'
@@ -52,19 +55,16 @@ jobs:
       - name: Run tests on Scala.js
         run: sbt --batch 'frontend/testOnly *'
 
-      - name: Link Scala Native binary
-        run: sbt --batch backendNative/nativeLink
-
-      - name: Package the release zip
+      - name: Package the release files
         run: |
           command=dist
           if [ "$GITHUB_REF_TYPE" = tag ]; then command="; set ThisBuild / version := \"${GITHUB_REF_NAME#v}\" ; dist"; fi
           sbt --batch "$command"
-          (cd target/dist && sha256sum clankers-*.zip Dockerfile install-agents.sh > SHA256SUMS)
+          (cd target/dist && sha256sum clankers-* Dockerfile install-agents.sh > SHA256SUMS)
 
-      - name: Build the image from the packaged zip and probe it
+      - name: Build the image from the packaged binary and probe it
         run: |
-          docker build -t clankers:ci --build-arg 'ZIP=clankers-*.zip' target/dist
+          docker build -t clankers:ci --build-arg 'BIN=clankers-*-linux-x86_64' target/dist
           docker run -d --name clankers -p 127.0.0.1:8080:8080 clankers:ci
           trap 'docker logs clankers' EXIT
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8080/api/health

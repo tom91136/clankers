@@ -12,7 +12,7 @@ starts the next window by sending a one-line prompt to a cheap model as soon as 
 - Sign-in from the dashboard
 - Automatic kicks for expired windows
 - A plain-text usage table for coding agents, and an OpenAPI description of the rest of the API
-- Runs on the JVM, and also compiles with Scala Native
+- Ships as a static Scala Native binary, and also runs on the JVM
 
 ## Quick start
 
@@ -20,6 +20,8 @@ Follow the notes of the latest release, whose `Dockerfile` downloads that releas
 project and then in project root:
 
 ```bash
+export MUSL_SYSROOT=$PWD/target/musl-sysroot
+project/musl-sysroot.sh "$MUSL_SYSROOT"
 sbt dist
 docker compose up --build
 ```
@@ -87,6 +89,7 @@ Prerequisites:
 - JDK 25 and sbt
 - Node for the Scala.js tests
 - clang, libidn2, and OpenSSL for Scala Native
+- lld and Docker for the static binary
 - The provider CLIs on the `PATH` to run the server outside the container
 
 Clone the project and then in project root:
@@ -103,6 +106,9 @@ sbt 'scalafmtAll; scalafmtSbt'
 # link the native binary
 sbt backendNative/nativeLink
 ```
+
+With `MUSL_SYSROOT` set, the native link is static and in release mode, against the Alpine sysroot that
+`project/musl-sysroot.sh` writes.
 
 The `bonsai` checks only load where `sbt-bonsai` is published to `~/.ivy2/local`, so CI skips them:
 

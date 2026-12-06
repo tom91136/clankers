@@ -1,11 +1,19 @@
 import sbtcrossproject.CrossPlugin.autoImport.CrossType
 import sbtcrossproject.CrossPlugin.autoImport.crossProject
+import scala.scalanative.build.LTO
+import scala.scalanative.build.Mode
 
 val scala3Version   = "3.10.1"
 val upickleVersion  = "4.4.3"
 val tapirVersion    = "1.14.2"
 val javaTimeVersion = "2.11.0"
 val munitVersion    = "1.3.6"
+
+val muslSysroot = sys.env.get("MUSL_SYSROOT")
+val nativeArch  = sys.props("os.arch") match {
+  case "amd64" => "x86_64"
+  case arch    => arch
+}
 
 ThisBuild / scalaVersion := scala3Version
 
@@ -50,13 +58,18 @@ reStart             := Def.uncachedTask {
 dist / aggregate := false
 dist             := Def.uncachedTask {
   val packaged = (backend.jvm / Universal / packageBin).value
+  val linked   = (backend.native / Compile / nativeLink).value
   val zip      = fileConverter.value.toPath(packaged).toFile
+  val binary   = fileConverter.value.toPath(linked).toFile
   val base     = (ThisBuild / baseDirectory).value
   val out      = base / "target" / "dist"
+  val static   = out / s"clankers-${version.value}-linux-$nativeArch"
+  if (muslSysroot.isEmpty) sys.error("dist links the static binary, set MUSL_SYSROOT")
   IO.delete(out)
   IO.copyDirectory(base / "package", out)
   IO.copyFile(zip, out / zip.getName)
-  streams.value.log.info(s"Packaged ${out / zip.getName} and its image files")
+  IO.copyFile(binary, static)
+  streams.value.log.info(s"Packaged ${out / zip.getName}, $static, and the image files")
   packaged
 }.value
 
@@ -125,7 +138,24 @@ lazy val backend = crossProject(NativePlatform, JVMPlatform)
       fileConverter.value.toVirtualFile(licence.toPath) -> licence.getName
     }
   )
-  .nativeSettings(nativeConfig ~= { _.withEmbedResources(true) })
+  .nativeSettings(nativeConfig ~= { config =>
+    val embedded = config.withEmbedResources(true)
+    muslSysroot.fold(embedded) { sysroot =>
+      embedded
+        .withTargetTriple(s"$nativeArch-alpine-linux-musl")
+        .withCompileOptions(Seq(s"--sysroot=$sysroot", "-Qunused-arguments"))
+        .withLinkingOptions(Seq(
+          s"--sysroot=$sysroot",
+          "-static-pie",
+          "-fuse-ld=lld",
+          "-Wl,-z,pack-relative-relocs",
+          "-s",
+          "-lunistring"
+        ))
+        .withMode(Mode.releaseFast)
+        .withLTO(LTO.thin)
+    }
+  })
 
 lazy val frontend = project
   .in(file("frontend"))

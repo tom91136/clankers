@@ -14,10 +14,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     git \
     jq \
-    libarchive-tools \
     unzip \
     python3 \
-    openjdk-25-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL https://deb.nodesource.com/setup_26.x | bash - && \
@@ -32,13 +30,13 @@ VOLUME ["/app/data"]
 
 EXPOSE 8080
 
-# a release URL, or the name of a zip in the build context
+# a release URL, or the name of a binary in the build context
 FROM runtime AS server
 ARG VERSION
-ARG ZIP=https://github.com/tom91136/clankers/releases/download/v$VERSION/clankers-$VERSION.zip
-ADD $ZIP /tmp/clankers.zip
-RUN mkdir /opt/clankers && bsdtar -xf /tmp/clankers.zip -C /opt/clankers --strip-components=1
+ARG BIN=https://github.com/tom91136/clankers/releases/download/v$VERSION/clankers-$VERSION-linux-x86_64
+ADD $BIN /clankers
+RUN chmod 0755 /clankers
 
 FROM runtime
-COPY --from=server /opt/clankers /opt/clankers
-ENTRYPOINT ["/opt/clankers/bin/clankers"]
+COPY --from=server /clankers /usr/local/bin/clankers
+ENTRYPOINT ["clankers"]

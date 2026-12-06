@@ -1,6 +1,7 @@
 ## Running `v@VERSION@`
 
-The image installs a JRE, Node, and the provider CLIs, then downloads `clankers-@VERSION@.zip` from this release.
+The image installs Node and the provider CLIs, then downloads the static `clankers-@VERSION@-linux-x86_64` binary from
+this release.
 
 Fetch the image files next to your `docker-compose.yml`:
 
@@ -32,8 +33,9 @@ docker compose up -d --build clankers
 ```
 
 To upgrade, fetch the new image files, change `VERSION`, and run the same command. To update the provider CLIs alone,
-run `docker compose build --no-cache clankers` first. JVM flags go in the service's `command`, for example
-`command: [ "-J-Xmx1g" ]`, or in `JAVA_OPTS`.
+run `docker compose build --no-cache clankers` first. The binary does not read the container's memory limit, so a
+service with one needs `GC_MAXIMUM_HEAP_SIZE` in its `environment`, for example `256m`.
 
-To run without a container, install JDK 25 and the provider CLIs on the `PATH`, unzip `clankers-@VERSION@.zip`, and run
-`bin/clankers`. Accounts are stored in `./data` unless `CLANKERS_DATA_DIR` says otherwise.
+To run without a container, put the provider CLIs on the `PATH` and run `clankers-@VERSION@-linux-x86_64`, which needs
+no libraries from the host. `clankers-@VERSION@.zip` is the JVM build: unzip it and run `bin/clankers` with JDK 25.
+Accounts are stored in `./data` unless `CLANKERS_DATA_DIR` says otherwise.
