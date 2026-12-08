@@ -34,6 +34,8 @@ class ClankersSuite extends CatsEffectSuite {
     assertEquals(read[Provider]("\"Codex\""), Provider.Codex)
     assertEquals(read[Provider]("\"agy\""), Provider.Agy)
     assertEquals(read[Provider]("\"Agy\""), Provider.Agy)
+    assertEquals(read[Provider]("\"commandcode\""), Provider.CommandCode)
+    assertEquals(read[Provider]("\"CommandCode\""), Provider.CommandCode)
   }
 
   test("AuthMethod enum deserialization is case-insensitive and snake_case tolerant") {
@@ -199,10 +201,12 @@ class ClankersSuite extends CatsEffectSuite {
     assertEquals(ClaudeAgent.defaultModel, "haiku")
     assertEquals(CodexAgent.defaultModel, "gpt-reserve")
     assertEquals(AgyAgent.defaultModel, "")
+    assertEquals(CommandCodeAgent.defaultModel, "deepseek/deepseek-v4.1-flash")
 
     assertEquals(Store.agentFor(Provider.Claude).binaryName, "claude")
     assertEquals(Store.agentFor(Provider.Codex).binaryName, "codex")
     assertEquals(Store.agentFor(Provider.Agy).binaryName, "agy")
+    assertEquals(Store.agentFor(Provider.CommandCode).binaryName, "command-code")
     assertEquals(Provider.values.toList.map(Store.agentFor(_).provider), Provider.values.toList)
   }
 
@@ -236,6 +240,29 @@ class ClankersSuite extends CatsEffectSuite {
     } yield {
       assertEquals(res.error, None)
       assertEquals(res.responseSnippet, "hello")
+    }
+  }
+
+  test("CommandCodeAgent: executeKick reads the final result frame") {
+    val acc = Account(id = "commandcode-test", displayName = "Command Code Test", provider = Provider.CommandCode)
+    for {
+      dir <- Files[IO].createTempDirectory
+      script = dir / "command-code"
+      reply  =
+        """{"type":"result","subtype":"success","usage":{"inputTokens":10,"outputTokens":5},"finalText":"hello"}"""
+      _ <- fs2.Stream
+        .emit(s"#!/bin/sh\ncat >/dev/null\necho '$reply'\n")
+        .through(Files[IO].writeUtf8(script))
+        .compile
+        .drain
+      _ <- Files[IO].setPosixPermissions(script, PosixPermissions.fromOctal("700").get)
+      agent = FakeAgent.CommandCodeAt(Some(script))
+      res <- agent.executeKick(acc, dir, "hi", "fake-model")
+      _   <- Files[IO].deleteRecursively(dir)
+    } yield {
+      assertEquals(res.error, None)
+      assertEquals(res.responseSnippet, "hello")
+      assertEquals(res.tokenUsage.map(_.totalTokens), Some(15L))
     }
   }
 
@@ -419,6 +446,48 @@ class ClankersSuite extends CatsEffectSuite {
     assertEquals(weeklyFable.autoKickEnabled, false)
     assertEquals(weeklyFable.remainingFraction, 1.0)
     assert(weeklyFable.windowResetAtEpochMs > 0L)
+  }
+
+  test("CommandCodeAgent.parseUsage: 5-hour is kickable, weekly is a budget, monthly follows the billing period") {
+    val now     = 1000L * hourMs
+    val credits = ujson.Obj(
+      "credits" -> ujson.Obj(
+        "monthlyCredits"   -> 40,
+        "purchasedCredits" -> 10,
+        "freeCredits"      -> 0
+      ),
+      "windowLimits" -> ujson.Obj(
+        "limited"  -> true,
+        "fiveHour" -> ujson.Obj("used" -> 30, "cap" -> 100, "resetAt" -> (now + 2L * hourMs)),
+        "weekly"   -> ujson.Obj("used" -> 40, "cap" -> 200, "resetAt" -> (now + 24L * hourMs))
+      )
+    )
+    val subscription = ujson.Obj(
+      "data" -> ujson.Obj(
+        "currentPeriodStart" -> (now - 10L * 24L * hourMs),
+        "currentPeriodEnd"   -> (now + 20L * 24L * hourMs)
+      )
+    )
+    val summary = ujson.Obj("totalCost" -> 50)
+    val account = Account("commandcode-test", "Command Code", Provider.CommandCode)
+    val pools   = CommandCodeAgent.parseUsage(Some(credits), Some(subscription), Some(summary), account, now)
+    assertEquals(
+      pools.map(p => (p.poolId, p.windowMinutes, p.autoKickEnabled)),
+      List(("default", 300L, true), ("weekly", 10080L, false), ("monthly", 43200L, false))
+    )
+    assertEquals(pools(0).remainingFraction, 0.7)
+    assertEquals(pools(1).remainingFraction, 0.8)
+    assertEquals(pools(2).remainingFraction, 0.5)
+    assertEquals(pools(2).windowResetAtEpochMs, now + 20L * 24L * hourMs)
+  }
+
+  test("CommandCodeAgent.parseUsage: a window without a reset is reported as not started") {
+    val now     = 1000L * hourMs
+    val credits = ujson.Obj("windowLimits" -> ujson.Obj("fiveHour" -> ujson.Obj("used" -> 0, "cap" -> 100)))
+    val pools   =
+      CommandCodeAgent.parseUsage(Some(credits), None, None, Account("c", "C", Provider.CommandCode), now)
+    assertEquals(pools.map(_.poolId), List("default"))
+    assert(pools.head.notStarted(now))
   }
 
   test("AccountingApi registers all endpoints and generates OpenAPI with DTO schemas") {

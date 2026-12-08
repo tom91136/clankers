@@ -1,6 +1,6 @@
 # Clankers
 
-A quota usage dashboard for Claude Code, Codex, Antigravity (`agy`), and OpenCode subscriptions.
+A quota usage dashboard for Claude Code, Codex, Antigravity (`agy`), OpenCode, and Command Code subscriptions.
 
 Providers start a quota window at the first prompt, so an account left idle after a reset loses that time. Clankers
 starts the next window by sending a one-line prompt to a cheap model as soon as the last one resets.
@@ -39,6 +39,7 @@ All accounts start signed out:
 | Codex | Open the page and enter the code from the dashboard, or add an API key |
 | Antigravity | Open the page, then paste the code it shows within 60 seconds |
 | OpenCode | Open the page and enter the code for the Console, or add a Go API key |
+| Command Code | Open the page to sign in, or add an API key |
 
 Outside the container, Antigravity sign-in needs `script` from util-linux.
 
@@ -49,6 +50,7 @@ To reuse existing logins instead, copy them into the data directory and restart:
 | `~/.claude/.credentials.json` | `claude-primary/.claude/.credentials.json` |
 | `~/.codex/auth.json` | `codex-primary/.codex/auth.json` |
 | `~/.gemini/antigravity-cli/antigravity-oauth-token` | `agy-primary/.gemini/antigravity-cli/antigravity-oauth-token` |
+| `~/.commandcode/auth.json` | `commandcode-primary/.commandcode/auth.json` |
 
 `agy` only writes that token file without a keyring, so log in with
 `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent agy`. OpenCode keeps credentials in a database, so import them into
@@ -66,6 +68,7 @@ opencode auth export | docker compose exec -T -e HOME=/app/data/profiles/<id> cl
 | Codex | The main limit's primary window |
 | Antigravity | 5-hour pools |
 | OpenCode | Go 5-hour and free |
+| Command Code | 5-hour window |
 
 Clankers skips a kick while the window is running, unless you force it.
 

@@ -28,7 +28,7 @@ object shared {
   }
 
   enum Provider derives Schema {
-    case Claude, Codex, Agy, OpenCode
+    case Claude, Codex, Agy, OpenCode, CommandCode
 
     def slug: String = toString.toLowerCase
 

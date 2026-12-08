@@ -10,6 +10,10 @@ object FakeAgent {
   class CodexAt(binary: Option[Path]) extends CodexAgent {
     override def resolveBinary(): Option[Path] = binary
   }
+
+  class CommandCodeAt(binary: Option[Path]) extends CommandCodeAgent {
+    override def resolveBinary(): Option[Path] = binary
+  }
 }
 
 class FakeAgent(real: Agent, discover: IO[List[Agent.PoolUsage]] = IO.pure(Nil)) extends Agent {

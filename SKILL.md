@@ -1,6 +1,6 @@
 ---
 name: clankers-usage
-description: Read and interpret AI subscription quota usage for Claude, Codex, Antigravity (agy), and OpenCode from the Clankers API. Use when asked how much quota is used or left, which account or provider to use next, when a limit resets, or whether usage is on pace.
+description: Read and interpret AI subscription quota usage for Claude, Codex, Antigravity (agy), OpenCode, and Command Code from the Clankers API. Use when asked how much quota is used or left, which account or provider to use next, when a limit resets, or whether usage is on pace.
 ---
 
 # Clankers usage
@@ -34,5 +34,6 @@ Run `curl -fsS http://localhost:8080/api/usage`. It prints one row per quota poo
 | Codex | `default` is the main limit, `<limitId>-primary` and `-secondary` for others | The window length depends on the plan, 1mo on a free plan. |
 | Antigravity | `gemini` and `claude` (Claude and GPT models) 5hr, `gemini-weekly` and `claude-weekly` 1wk | Each group's 5hr and 1wk pools share usage. A group's 5hr pool can be missing, for example while its 1wk pool is exhausted. |
 | OpenCode | `free`, `go` 5hr, `go-weekly`, `go-monthly` | `free` never reports usage. `go-weekly` resets on Monday at 00:00 UTC and `go-monthly` on the billing date. Whole-percent precision. |
+| Command Code | `default` 5hr, `weekly` 1wk, `monthly` credits | `weekly` and `monthly` are budget pools and never auto-kick. `monthly` follows the billing period. |
 
 Prefer this table to `/api/overview`. If you must read the raw JSON, `remainingFraction` is the share left (0 to 1) while `usedHistory` is the percentage used, and omitted fields take their defaults. Do not call the kick, logout, delete, or auth endpoints unless asked.

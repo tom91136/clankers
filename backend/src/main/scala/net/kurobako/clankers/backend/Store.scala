@@ -200,10 +200,11 @@ object Store {
     PoolProgress.roundTenth(PoolProgress.percentElapsed(nowMs - startMs, resetMs - startMs))
 
   def agentFor(provider: Provider): Agent = provider match {
-    case Provider.Claude   => ClaudeAgent
-    case Provider.Codex    => CodexAgent
-    case Provider.Agy      => AgyAgent
-    case Provider.OpenCode => OpenCodeAgent
+    case Provider.Claude      => ClaudeAgent
+    case Provider.Codex       => CodexAgent
+    case Provider.Agy         => AgyAgent
+    case Provider.OpenCode    => OpenCodeAgent
+    case Provider.CommandCode => CommandCodeAgent
   }
 
   def binaries(agents: Provider => Agent): List[(Provider, Option[Path])] =
