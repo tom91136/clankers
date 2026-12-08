@@ -967,10 +967,11 @@ object webapp {
   object ProviderLogo {
 
     def colour(provider: Provider): String = provider match {
-      case Provider.Claude   => "#d97757"
-      case Provider.Codex    => "var(--neutral)"
-      case Provider.Agy      => "#4285f4"
-      case Provider.OpenCode => "#a78bfa"
+      case Provider.Claude      => "#d97757"
+      case Provider.Codex       => "var(--neutral)"
+      case Provider.Agy         => "#4285f4"
+      case Provider.OpenCode    => "#a78bfa"
+      case Provider.CommandCode => "#34d399"
     }
 
     def apply(provider: Provider): HtmlElement =

@@ -165,6 +165,7 @@ lazy val frontend = project
   .dependsOn(shared.js)
   .settings(
     name := "clankers-frontend",
+    scalacOptions += "-Werror",
     testFrameworks += new TestFramework("munit.Framework"),
     scalaJSUseMainModuleInitializer := true,
     scalaJSLinkerConfig ~= {
