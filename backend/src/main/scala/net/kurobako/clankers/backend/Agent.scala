@@ -109,11 +109,11 @@ trait Agent {
   def discoverUsage(account: Account, profileDir: Path): IO[List[PoolUsage]]
   def importHostCredentials(account: Account, profileDir: Path): IO[Unit]
 
-  protected def browserLogin(cli: Cli): ProcessRunner.Command
-  protected def loginPrompt(output: String): Option[Prompt]
-  protected def loginLifetime: FiniteDuration = 10.minutes
-  protected def codeInstructions: String      = "Sign in, then paste the code shown."
-  protected def secretInstructions: String    = s"Paste your $title API key or token."
+  protected def browserLogin(cli: Cli): Option[ProcessRunner.Command] = None
+  protected def loginPrompt(output: String): Option[Prompt]           = None
+  protected def loginLifetime: FiniteDuration                         = 10.minutes
+  protected def codeInstructions: String                              = "Sign in, then paste the code shown."
+  protected def secretInstructions: String                            = s"Paste your $title API key or token."
   protected def submitCredentials(account: Account, profileDir: Path, req: AuthSubmitRequest): IO[ApiMessage]
   protected def signOut(account: Account, profileDir: Path): IO[Unit]
 
@@ -143,11 +143,12 @@ trait Agent {
 
   private def beginLogin(account: Account, profileDir: Path, method: AuthMethod): IO[SignIn] = {
     def failed(why: String) = SignIn(answer(account, method, AuthStep.Failed, why))
-    cliFor(account, profileDir) match {
-      case None      => IO.pure(failed(s"$title CLI ($binaryName) not found"))
-      case Some(cli) =>
+    cliFor(account, profileDir).map(browserLogin(_)) match {
+      case None                => IO.pure(failed(s"$title CLI ($binaryName) not found"))
+      case Some(None)          => IO.pure(failed(s"$title has no browser sign-in, add an API key instead"))
+      case Some(Some(command)) =>
         Files[IO].createDirectories(configDir(profileDir)) >> takeLogin(account).flatMap(_.traverse_(_.close)) >>
-          ProcessRunner.startInteractive(browserLogin(cli), loginLifetime)(loginPrompt(_)).flatMap {
+          ProcessRunner.startInteractive(command, loginLifetime)(loginPrompt(_)).flatMap {
             case Left(error)    => IO.pure(failed(s"Could not start sign-in: $error"))
             case Right(session) => logins.update(_.updated(account.id, session)).as(started(account, method, session))
           }.handleError(e => failed(s"Could not start sign-in: ${e.getMessage}"))

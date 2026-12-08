@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-npm install -g @anthropic-ai/claude-code @openai/codex
+npm install -g @anthropic-ai/claude-code @openai/codex command-code
 
 curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin
 
@@ -12,6 +12,6 @@ OPENCODE_ARCH="$(dpkg --print-architecture)"
 curl -fsSL "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-linux-$OPENCODE_ARCH.tar.gz" |
   tar -xz -C /usr/local/bin opencode
 
-for cli in claude codex agy opencode; do
+for cli in claude codex agy opencode command-code; do
   echo "$cli: $("$cli" --version)"
 done

@@ -99,9 +99,9 @@ object AgyAgent extends Agent {
     }
 
   // agy takes the pasted code only from a terminal, which script provides
-  override protected def browserLogin(cli: Cli): ProcessRunner.Command = {
+  override protected def browserLogin(cli: Cli): Option[ProcessRunner.Command] = {
     val usage = s"'${cli.bin}' -p /usage --output-format json"
-    cli.inProfile().copy(program = "script", args = List("-qefc", usage, "/dev/null")).withEnv("TERM", "dumb")
+    Some(cli.inProfile().copy(program = "script", args = List("-qefc", usage, "/dev/null")).withEnv("TERM", "dumb"))
   }
 
   override protected def loginPrompt(output: String): Option[Prompt] = LoginUrl.findFirstIn(output).map(Prompt(_))

@@ -70,8 +70,6 @@ class CommandCodeAgent extends Agent {
   private val WeeklyPool   = "weekly"
   private val MonthlyPool  = "monthly"
 
-  private val LoginUrl = """https://commandcode\.ai/\S+""".r
-
   override def seedPools(account: Account): List[QuotaPool] = List(
     primaryPool(account, FiveHourPool, "Command Code 5-Hour Window", SessionWindowMinutes),
     QuotaPool(WeeklyPool, "Command Code Weekly Limit", kickModel(account), WeeklyWindowMinutes, autoKickEnabled = false)
@@ -172,12 +170,8 @@ class CommandCodeAgent extends Agent {
       } else failedKick(res, last.flatMap(_.finalText).getOrElse(out), last.flatMap(_.error))
     }
 
-  override protected def browserLogin(cli: Cli): ProcessRunner.Command = cli.inProfile("login")
-
-  override protected def loginPrompt(output: String): Option[Prompt] = LoginUrl.findFirstIn(output).map(Prompt(_))
-
   override def signInMethods(auth: AuthState): List[AuthMethod] =
-    if (auth.loggedIn) Nil else List(AuthMethod.Interactive, AuthMethod.ApiKey)
+    if (auth.loggedIn) Nil else List(AuthMethod.ApiKey)
 
   override protected def secretInstructions: String = "Paste your Command Code API key."
 

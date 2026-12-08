@@ -126,7 +126,8 @@ class CodexAgent extends Agent {
     KickResult(text.getOrElse(out).take(300), tokenUsage = usage)
   }
 
-  override protected def browserLogin(cli: Cli): ProcessRunner.Command = cli.inProfile("login", "--device-auth")
+  override protected def browserLogin(cli: Cli): Option[ProcessRunner.Command] =
+    Some(cli.inProfile("login", "--device-auth"))
 
   override protected def loginPrompt(output: String): Option[Prompt] =
     DeviceCodePattern.findFirstMatchIn(output).map(found => Prompt(DeviceUrl, Some(found.group(1))))

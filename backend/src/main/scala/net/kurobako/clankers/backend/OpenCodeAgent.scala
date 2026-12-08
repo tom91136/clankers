@@ -170,8 +170,8 @@ object OpenCodeAgent extends Agent {
 
   override protected def secretInstructions: String = "Paste your OpenCode Go API key."
 
-  override protected def browserLogin(cli: Cli): ProcessRunner.Command =
-    cli.inProfile("auth", "login", ConsoleIntegration, "--method", "device", Standalone)
+  override protected def browserLogin(cli: Cli): Option[ProcessRunner.Command] =
+    Some(cli.inProfile("auth", "login", ConsoleIntegration, "--method", "device", Standalone))
 
   override protected def loginPrompt(output: String): Option[Prompt] =
     for {

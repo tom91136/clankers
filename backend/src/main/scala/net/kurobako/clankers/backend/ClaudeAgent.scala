@@ -201,7 +201,7 @@ object ClaudeAgent extends Agent {
     retryAfterImport(account, profileDir)(once)(isAuthFailure(_))
   }
 
-  override protected def browserLogin(cli: Cli): ProcessRunner.Command = cli("auth", "login")
+  override protected def browserLogin(cli: Cli): Option[ProcessRunner.Command] = Some(cli("auth", "login"))
 
   override protected def loginPrompt(output: String): Option[Prompt] =
     output.split("\\s+").find(_.startsWith("https://")).map(Prompt(_))

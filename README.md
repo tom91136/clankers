@@ -39,7 +39,7 @@ All accounts start signed out:
 | Codex | Open the page and enter the code from the dashboard, or add an API key |
 | Antigravity | Open the page, then paste the code it shows within 60 seconds |
 | OpenCode | Open the page and enter the code for the Console, or add a Go API key |
-| Command Code | Open the page to sign in, or add an API key |
+| Command Code | Add an API key |
 
 Outside the container, Antigravity sign-in needs `script` from util-linux.
 

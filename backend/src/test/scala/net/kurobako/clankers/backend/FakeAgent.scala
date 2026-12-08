@@ -47,10 +47,6 @@ class FakeAgent(real: Agent, discover: IO[List[Agent.PoolUsage]] = IO.pure(Nil))
 
   override def discoverUsage(account: Account, profileDir: Path): IO[List[PoolUsage]] = discover
 
-  override protected def browserLogin(cli: Cli): ProcessRunner.Command = cli()
-
-  override protected def loginPrompt(output: String): Option[Prompt] = None
-
   override protected def submitCredentials(
       account: Account,
       profileDir: Path,

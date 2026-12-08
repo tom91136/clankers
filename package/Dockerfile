@@ -1,7 +1,7 @@
 FROM ubuntu:26.04 AS runtime
 
 LABEL maintainer="Clankers AI Usage Tracker"
-LABEL description="Unified AI Subscription Accounting & Kick Service with first-party agent CLIs (agy, claude, codex, opencode)"
+LABEL description="Unified AI Subscription Accounting & Kick Service with first-party agent CLIs (agy, claude, codex, opencode, command-code)"
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PATH="/root/.local/bin:/usr/local/bin:$PATH" \
