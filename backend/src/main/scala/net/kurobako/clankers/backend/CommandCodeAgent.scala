@@ -270,6 +270,8 @@ class CommandCodeAgent extends Agent {
       .map(body => Try(ujson.read(body)).toOption)
       .handleError(_ => None)
 
+  private def query(params: List[String]): String = if (params.isEmpty) "" else params.mkString("?", "&", "")
+
   override def discoverUsage(account: Account, profileDir: Path): IO[List[PoolUsage]] = {
     def read: IO[List[PoolUsage]] =
       authKey(account, profileDir).flatMap {
@@ -277,23 +279,19 @@ class CommandCodeAgent extends Agent {
         case Some(key) =>
           for {
             whoami <- apiGet(key, account, profileDir, "/v1/whoami?limits=1")
-            orgId    = field(whoami, "org").flatMap(_.objOpt).flatMap(_.get("id")).flatMap(_.strOpt)
-            orgParam = orgId.fold("")(id => s"?orgId=$id")
-            credits      <- apiGet(key, account, profileDir, s"/v1/billing/credits$orgParam")
-            subscription <- apiGet(key, account, profileDir, s"/v1/billing/subscriptions$orgParam")
+            orgId = field(whoami, "org").flatMap(_.objOpt).flatMap(_.get("id")).flatMap(_.strOpt)
+            org   = orgId.map(id => s"orgId=$id").toList
+            credits      <- apiGet(key, account, profileDir, s"/v1/billing/credits${query(org)}")
+            subscription <- apiGet(key, account, profileDir, s"/v1/billing/subscriptions${query(org)}")
             since = subscription
               .flatMap(_.objOpt)
               .flatMap(_.get("data"))
               .flatMap(_.objOpt)
               .flatMap(_.get("currentPeriodStart"))
               .flatMap(epochMs)
-            summary <- apiGet(
-              key,
-              account,
-              profileDir,
-              s"/v1/usage/summary$orgParam${since.fold("")(value => s"&since=$value")}"
-            )
-            now <- IO.realTime.map(_.toMillis)
+              .map(ms => s"since=${Instant.ofEpochMilli(ms)}")
+            summary <- apiGet(key, account, profileDir, s"/v1/usage/summary${query(org ++ since)}")
+            now     <- IO.realTime.map(_.toMillis)
           } yield parseUsage(credits, subscription, summary, account, now)
       }.handleError(_ => Nil)
 
