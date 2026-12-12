@@ -1,6 +1,7 @@
 package net.kurobako.clankers
 
 import munit.FunSuite
+import net.kurobako.clankers.shared.*
 
 class WebappSuite extends FunSuite {
   import webapp.Sparkline
@@ -23,6 +24,36 @@ class WebappSuite extends FunSuite {
     assertEquals(Wording.ago(thenMs = 0L, nowMs = 60000L), "1 minute ago")
     assertEquals(Wording.ago(thenMs = 0L, nowMs = 4L * 60000L), "4 minutes ago")
     assertEquals(Wording.ago(thenMs = 0L, nowMs = 2L * hourMs), "2 hours ago")
+  }
+
+  test("Api.replaceAccount: swaps in the synced account and keeps the rest in order") {
+    def row(id: String, loggedIn: Boolean) = AccountAccounting(
+      account = Account(id = id, displayName = id, provider = Provider.Claude),
+      windowStatus = WindowStatus(
+        isActive = false,
+        windowStartedAtEpochMs = None,
+        windowResetAtEpochMs = None,
+        remainingMinutes = 0L,
+        elapsedPercent = 0.0,
+        needsKick = false
+      ),
+      authState = AuthState(loggedIn, None, None, None),
+      lastKickResult = None
+    )
+    val overview = UnifiedOverview(
+      totalAccounts = 3,
+      activeWindows = 0,
+      accountsNeedingKick = 0,
+      accounts = List("a", "b", "c").map(row(_, loggedIn = false)),
+      uptimeSeconds = 0L,
+      schedulerActive = true,
+      schedulerCheckIntervalSeconds = 30L
+    )
+    val replaced = webapp.Api.replaceAccount(overview, row("b", loggedIn = true))
+    assertEquals(
+      replaced.accounts.map(aa => aa.account.id -> aa.authState.loggedIn),
+      List("a" -> false, "b" -> true, "c" -> false)
+    )
   }
 
   test("Sparkline.Trend: connects known points, starts at the first reading, and ends level with elapsed time") {

@@ -273,20 +273,42 @@ object webapp {
         (kept.takeWhile(_.epochMs < first.epochMs) ++ fetched).takeRight(LogEntry.Retained)
       }
 
-    def fetchOverview(sync: Boolean = false): Unit = {
-      AppState.loadingVar.set(true)
-      val response =
-        if (sync) post("/api/sync/all").flatMap { (ok, text) =>
-          if (ok) Future.successful((text, true))
-          else { AppState.messageVar.set(Some(errorText(text))); readOverview.map((_, false)) }
-        }
-        else readOverview.map((_, false))
-      val _ = response
-        .map { (text, synced) =>
+    private def loadOverview(synced: Boolean): Future[Unit] =
+      readOverview
+        .map { text =>
           applyOverview(text, synced)
           AppState.loadingVar.set(false)
         }
         .recover { case NonFatal(e) => fail("Error loading overview")(e) }
+
+    def fetchOverview(): Unit = {
+      AppState.loadingVar.set(true)
+      val _ = loadOverview(synced = false)
+    }
+
+    def replaceAccount(overview: UnifiedOverview, updated: AccountAccounting): UnifiedOverview =
+      overview.copy(accounts =
+        overview.accounts.map(aa => if (aa.account.id == updated.account.id) updated else aa)
+      )
+
+    private def syncRow(id: String): Future[Boolean] =
+      post(s"/api/accounts/$id/sync")
+        .map { (ok, text) =>
+          if (ok) {
+            val updated = read[AccountAccounting](text)
+            AppState.overviewVar.update(_.map(replaceAccount(_, updated)))
+          } else AppState.messageVar.set(Some(s"Sync error for $id: ${errorText(text)}"))
+          ok
+        }
+        .recover { case NonFatal(e) =>
+          AppState.messageVar.set(Some(s"Sync error for $id: ${e.getMessage}"))
+          false
+        }
+
+    def syncAll(): Unit = {
+      AppState.loadingVar.set(true)
+      val ids = AppState.overviewVar.now().toList.flatMap(_.accounts.map(_.account.id))
+      val _   = Future.traverse(ids)(syncRow(_)).flatMap(done => loadOverview(done.nonEmpty && done.forall(identity)))
     }
 
     private def applyOverview(text: String, synced: Boolean): Unit = {
@@ -469,7 +491,7 @@ object webapp {
             disabled <-- AppState.loadingVar.signal,
             child.text <-- AppState.loadingVar.signal.map(loading => if (loading) "Refreshing..." else "Refresh"),
             onClick --> { _ =>
-              Api.fetchOverview(sync = true)
+              Api.syncAll()
               AutoRefresh.schedule()
             }
           ),
