@@ -109,12 +109,13 @@ object ProcessRunner {
     }
   }
 
-  def httpGet(url: String, headers: List[String]): IO[String] =
-    run(
-      Command("curl", List("-fsS", "--max-time", "15", "-A", "clankers", "--config", "-", url)),
-      stdin = headers.map(h => s"header = \"$h\"\n").mkString,
-      timeout = 20.seconds
-    ).map(_.stdout)
+  // Scala Native leaks stdin pipes into children spawned meanwhile, so concurrent reads of stdin never see EOF
+  def httpGet(url: String, headers: List[String]): IO[String] = {
+    val named  = headers.zipWithIndex.map((header, i) => s"CLANKERS_HEADER_$i" -> header)
+    val expand = named.flatMap((name, _) => List("--variable", s"%$name", "--expand-header", s"{{$name}}"))
+    val args   = List("-fsS", "--max-time", "15", "-A", "clankers") ::: expand ::: List(url)
+    run(Command("curl", args, named.toMap), timeout = 20.seconds).map(_.stdout)
+  }
 
   // stdin stays open until the match, for servers that exit on EOF before replying
   def awaitLine(command: Command, stdin: String, timeout: FiniteDuration)(

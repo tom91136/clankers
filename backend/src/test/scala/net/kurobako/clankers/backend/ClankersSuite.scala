@@ -1,6 +1,7 @@
 package net.kurobako.clankers.backend
 
 import cats.effect.IO
+import cats.syntax.all.*
 import fs2.io.file.Files
 import fs2.io.file.PosixPermissions
 import java.time.Instant
@@ -469,6 +470,14 @@ class ClankersSuite extends CatsEffectSuite {
       )
     )
     assertEquals(pools.filter(_.notStarted(now)), Nil)
+  }
+
+  test("ProcessRunner.httpGet: concurrent requests do not wait on each other") {
+    Files[IO].tempFile.use { file =>
+      val requests = List.fill(8)(ProcessRunner.httpGet(s"file://$file", List("X-Test: 1")))
+      fs2.Stream.emit("ok").through(Files[IO].writeUtf8(file)).compile.drain >>
+        requests.parSequence.timeout(10.seconds).map(assertEquals(_, List.fill(8)("ok")))
+    }
   }
 
   test("CommandCodeAgent.parseUsage: 5-hour is kickable, weekly is a budget, monthly follows the billing period") {
