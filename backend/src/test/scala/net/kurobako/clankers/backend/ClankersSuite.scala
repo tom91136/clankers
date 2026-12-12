@@ -3,6 +3,7 @@ package net.kurobako.clankers.backend
 import cats.effect.IO
 import fs2.io.file.Files
 import fs2.io.file.PosixPermissions
+import java.time.Instant
 import munit.CatsEffectSuite
 import net.kurobako.clankers.shared.*
 import scala.concurrent.duration.*
@@ -446,6 +447,28 @@ class ClankersSuite extends CatsEffectSuite {
     assertEquals(weeklyFable.autoKickEnabled, false)
     assertEquals(weeklyFable.remainingFraction, 1.0)
     assert(weeklyFable.windowResetAtEpochMs > 0L)
+  }
+
+  test("ClaudeAgent.parseUsageOutput: reads limits that report elapsed time before the reset") {
+    val sampleUsage =
+      """Current session: 0% used · 1h 22m of 5h · resets Dec 12, 3:40am (Europe/London)
+        |Current week (all models): 33% used · day 5 of 7 · resets Dec 14, 8am (Europe/London)
+        |Current week (Fable): 0% used · resets Dec 14, 8am (Europe/London)
+        |""".stripMargin
+
+    val account = Account(id = "claude-test", displayName = "Claude Test", provider = Provider.Claude)
+    val now     = Instant.parse("2026-12-12T00:02:00Z").toEpochMilli
+    val pools   = ClaudeAgent.parseUsageOutput(sampleUsage, account, now)
+
+    assertEquals(
+      pools.map(p => (p.poolId, p.remainingFraction, Instant.ofEpochMilli(p.windowResetAtEpochMs).toString)),
+      List(
+        ("default", 1.0, "2026-12-12T03:40:00Z"),
+        ("claude-weekly", 0.67, "2026-12-14T08:00:00Z"),
+        ("claude-weekly-fable", 1.0, "2026-12-14T08:00:00Z")
+      )
+    )
+    assertEquals(pools.filter(_.notStarted(now)), Nil)
   }
 
   test("CommandCodeAgent.parseUsage: 5-hour is kickable, weekly is a budget, monthly follows the billing period") {

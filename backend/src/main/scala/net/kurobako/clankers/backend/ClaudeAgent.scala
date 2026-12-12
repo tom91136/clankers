@@ -96,10 +96,10 @@ object ClaudeAgent extends Agent {
       .toMap
 
   private val SessionLine: Regex =
-    """(?i)Current session(?:\s*\(([^)]+)\))?:\s*(\d+)%\s*(?:used)?(?:\s*[·\s-]*resets\s+([A-Za-z]{3})\s+(\d+),\s*(\d+)(?::(\d+))?\s*(am|pm)\s*\(([^)]+)\))?""".r
+    """(?i)Current session(?:\s*\(([^)]+)\))?:\s*(\d+)%\s*(?:used)?(?:.*?\bresets\s+([A-Za-z]{3})\s+(\d+),\s*(\d+)(?::(\d+))?\s*(am|pm)\s*\(([^)]+)\))?""".r
 
   private val WeekLine: Regex =
-    """(?i)Current week(?:\s*\(([^)]+)\))?:\s*(\d+)%\s*(?:used)?\s*[·\s-]*resets\s+([A-Za-z]{3})\s+(\d+),\s*(\d+)(?::(\d+))?\s*(am|pm)\s*\(([^)]+)\)""".r
+    """(?i)Current week(?:\s*\(([^)]+)\))?:\s*(\d+)%\s*(?:used)?.*?\bresets\s+([A-Za-z]{3})\s+(\d+),\s*(\d+)(?::(\d+))?\s*(am|pm)\s*\(([^)]+)\)""".r
 
   override def seedPools(account: Account): List[QuotaPool] = {
     def weekly(id: String, name: String) =
