@@ -27,7 +27,13 @@ object webapp {
     val _ = dom.window.setInterval(() => AutoRefresh.tick(), 1000.0)
   }
 
+  private lazy val embedded: Boolean = dom.URLSearchParams(dom.window.location.search).has("embed")
+
   private def page: HtmlElement =
+    if (embedded) div(cls := "app compact embed", Dashboard())
+    else fullPage
+
+  private def fullPage: HtmlElement =
     div(
       cls <-- SettingsStore.settingsVar.signal.map(s => if (s.compact) "app compact" else "app"),
       Header(),
@@ -152,6 +158,13 @@ object webapp {
   }
 
   extension (settings: UiSettings) {
+    def forEmbed: UiSettings = settings.copy(
+      showModel = false,
+      showAccount = false,
+      showKick = false,
+      refreshMins = settings.refreshMins.max(1)
+    )
+
     def inAccountOrder(accounts: List[AccountAccounting]): List[AccountAccounting] = {
       val rank = settings.accountOrder.zipWithIndex.toMap
       accounts.sortBy(aa => rank.getOrElse(aa.account.id, Int.MaxValue))
@@ -197,7 +210,12 @@ object webapp {
     val settingsVar: Var[UiSettings] = Var(UiSettings())
 
     def load(): Unit =
-      Api.fetchSettings(json => Try(read[UiSettings](json)).foreach { s => settingsVar.set(s); AutoRefresh.schedule() })
+      Api.fetchSettings { json =>
+        Try(read[UiSettings](json)).foreach { s =>
+          settingsVar.set(if (embedded) s.forEmbed else s)
+          AutoRefresh.schedule()
+        }
+      }
 
     def update(f: UiSettings => UiSettings): Unit = {
       val next = f(settingsVar.now())
@@ -676,6 +694,7 @@ object webapp {
       sectionTag(
         cls                     := "account",
         styleProp("--provider") := ProviderLogo.colour(provider),
+        styleProp("--columns") <-- model.map(_.pools.size.max(1).min(4).toString).distinct,
         child <-- changed.map(head(_)),
         child <-- AppState.signInVar.signal.map(_.get(id)).distinct.map(_.fold[Node](emptyNode)(signIn(id, _))),
         children <-- changed.map(body(_))
@@ -822,7 +841,7 @@ object webapp {
         span(s"${Wording.resetsIn(ms, nowMs)} (${Clock.localDate(ms)})", title := formatGmt(ms))
       }
       val autoKicking = schedulerActive && account.autoKicks
-      val status      = Option.when(settings.showReset)(kickStatus(pool, autoKicking, nowMs))
+      val status      = Option.when(settings.showReset && !embedded)(kickStatus(pool, autoKicking, nowMs))
       val model       = Option.when(settings.showModel) {
         span(if (pool.autoKickEnabled) s"${pool.model}, auto-kick" else pool.model)
       }
