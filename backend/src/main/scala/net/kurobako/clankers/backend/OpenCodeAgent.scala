@@ -77,8 +77,8 @@ object OpenCodeAgent extends Agent {
   override val untrackedPools: Set[String] = Set(FreePool)
 
   override def seedPools(account: Account): List[QuotaPool] = List(
-    primaryPool(account, FreePool, "OpenCode Free", SessionWindowMinutes),
-    QuotaPool(GoPool, "OpenCode Go (5-Hour Limit)", GoModel, autoKickEnabled = account.autoKickEnabled)
+    primaryPool(account, FreePool, "Free", SessionWindowMinutes),
+    QuotaPool(GoPool, "Go 5hr", GoModel, autoKickEnabled = account.autoKickEnabled)
   )
 
   private def dataHome(profileDir: Path): Path = profileDir / ".local" / "share"
@@ -142,7 +142,7 @@ object OpenCodeAgent extends Agent {
       val minutes = length(resetAt)
       PoolUsage(
         poolId = poolId,
-        poolName = s"OpenCode Go ${windowLabel(minutes)} limit",
+        poolName = s"Go ${windowLabel(minutes)}",
         windowResetAtEpochMs = resetAt.toEpochMilli,
         remainingFraction = remainingOf(used),
         windowMinutes = minutes,

@@ -124,9 +124,9 @@ object ClaudeAgent extends Agent {
       QuotaPool(id, name, kickModel(account), WeeklyWindowMinutes, autoKickEnabled = false)
 
     List(
-      primaryPool(account, SessionPool, "Claude Subscription (5-Hour Window)", SessionWindowMinutes),
-      weekly(WeeklyPool, "Claude Weekly Limit (All Models)"),
-      weekly(s"$WeeklyPool-fable", "Claude Weekly Limit (Fable)")
+      primaryPool(account, SessionPool, "5hr", SessionWindowMinutes),
+      weekly(WeeklyPool, "All models 1wk"),
+      weekly(s"$WeeklyPool-fable", "Fable 1wk")
     )
   }
 
@@ -262,7 +262,7 @@ object ClaudeAgent extends Agent {
   ): PoolUsage =
     PoolUsage(
       poolId = poolId,
-      poolName = s"$group ${windowLabel(windowMinutes)} limit",
+      poolName = if (group.isEmpty) windowLabel(windowMinutes) else s"$group ${windowLabel(windowMinutes)}",
       windowResetAtEpochMs = resetMs,
       remainingFraction = remainingOf(usedPercent),
       windowMinutes = windowMinutes,
@@ -273,7 +273,7 @@ object ClaudeAgent extends Agent {
   private def sessionUsage(group: Option[String], usedPercent: Double, resetMs: Long, account: Account): PoolUsage = {
     val named  = group.filter(_.nonEmpty)
     val poolId = named.fold(SessionPool)(g => s"session-${slug(g)}")
-    limit(account, poolId, named.getOrElse("Claude"), usedPercent, resetMs, SessionWindowMinutes)
+    limit(account, poolId, named.getOrElse(""), usedPercent, resetMs, SessionWindowMinutes)
   }
 
   private def weeklyUsage(group: String, usedPercent: Double, resetMs: Long, account: Account): PoolUsage = {

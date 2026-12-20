@@ -394,7 +394,7 @@ class ClankersSuite extends CatsEffectSuite {
     val pools  = CodexAgent.parseRateLimits(reply, codexAccount, 1000L)
     assertEquals(
       pools.map(p => (p.poolId, p.poolName, p.autoKickEnabled)),
-      List(("default", "Codex 5hr limit", true), ("codex-secondary", "Codex 1wk limit", false))
+      List(("default", "5hr", true), ("codex-secondary", "1wk", false))
     )
     assertEquals(pools.map(_.windowResetAtEpochMs), List(1795706800000L, 1000L + 10080L * 60000L))
     assertEqualsDouble(pools.head.remainingFraction, 0.39, delta = 1e-9)
@@ -429,21 +429,21 @@ class ClankersSuite extends CatsEffectSuite {
     assertEquals(pools.size, 3)
 
     val session = pools.find(_.poolId == "default").get
-    assertEquals(session.poolName, "Claude 5hr limit")
+    assertEquals(session.poolName, "5hr")
     assertEquals(session.windowMinutes, 300L)
     assertEquals(session.autoKickEnabled, true)
     assertEquals(session.remainingFraction, 0.96)
     assert(session.windowResetAtEpochMs > 0L)
 
     val weeklyAll = pools.find(_.poolId == "claude-weekly").get
-    assertEquals(weeklyAll.poolName, "All models 1wk limit")
+    assertEquals(weeklyAll.poolName, "All models 1wk")
     assertEquals(weeklyAll.windowMinutes, 10080L)
     assertEquals(weeklyAll.autoKickEnabled, false)
     assertEquals(weeklyAll.remainingFraction, 0.82)
     assert(weeklyAll.windowResetAtEpochMs > 0L)
 
     val weeklyFable = pools.find(_.poolId == "claude-weekly-fable").get
-    assertEquals(weeklyFable.poolName, "Fable 1wk limit")
+    assertEquals(weeklyFable.poolName, "Fable 1wk")
     assertEquals(weeklyFable.windowMinutes, 10080L)
     assertEquals(weeklyFable.autoKickEnabled, false)
     assertEquals(weeklyFable.remainingFraction, 1.0)

@@ -148,7 +148,7 @@ object AgyAgent extends Agent {
       val family  = if (name.toLowerCase.contains(Gemini.poolId)) Gemini else Claude
       PoolUsage(
         poolId = if (weekly) s"${family.poolId}-weekly" else family.poolId,
-        poolName = s"${name.replaceAll("(?i) models$", "")} ${windowLabel(minutes)} limit",
+        poolName = s"${name.replaceAll("(?i) models$", "").replace(" and ", "/")} ${windowLabel(minutes)}",
         windowResetAtEpochMs =
           Try(Instant.parse(resetTime).toEpochMilli).getOrElse(nowMs + SessionWindowMinutes * 60000L),
         remainingFraction = remaining,

@@ -65,13 +65,10 @@ object webapp {
 
     def percent(value: Double): String = s"${Format.decimal(value)}%"
 
-    def pace(delta: Double): String = PoolProgress.state(delta) match {
-      case PaceState.OnTrack if delta < 0 => s"On track (${percent(-delta)} under)"
-      case PaceState.OnTrack if delta > 0 => s"On track (${percent(delta)} ahead)"
-      case PaceState.OnTrack              => "On track"
-      case PaceState.Ahead                => s"${percent(delta)} ahead of time"
-      case PaceState.Under                => s"${percent(-delta)} under"
-    }
+    def pace(delta: Double): String =
+      if (math.round(math.abs(delta) * 10.0) == 0L) "Even"
+      else if (delta > 0.0) s"${percent(delta)} over"
+      else s"${percent(-delta)} under"
 
     def resetsIn(resetMs: Long, nowMs: Long): String =
       if (resetMs <= nowMs) "Window expired" else s"Resets in ${Format.countdown(resetMs - nowMs)}"

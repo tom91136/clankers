@@ -10,10 +10,10 @@ class WebappSuite extends FunSuite {
   private val hourMs = 3600000L
 
   test("Wording.pace: says how far from an even spend the usage is") {
-    assertEquals(Wording.pace(0.0), "On track")
-    assertEquals(Wording.pace(1.5), "On track (1.5% ahead)")
-    assertEquals(Wording.pace(-1.5), "On track (1.5% under)")
-    assertEquals(Wording.pace(22.0), "22.0% ahead of time")
+    assertEquals(Wording.pace(0.0), "Even")
+    assertEquals(Wording.pace(1.5), "1.5% over")
+    assertEquals(Wording.pace(-1.5), "1.5% under")
+    assertEquals(Wording.pace(22.0), "22.0% over")
     assertEquals(Wording.pace(-15.0), "15.0% under")
   }
 

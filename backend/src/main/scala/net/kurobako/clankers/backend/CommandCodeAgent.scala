@@ -71,8 +71,8 @@ class CommandCodeAgent extends Agent {
   private val MonthlyPool  = "monthly"
 
   override def seedPools(account: Account): List[QuotaPool] = List(
-    primaryPool(account, FiveHourPool, "Command Code 5-Hour Window", SessionWindowMinutes),
-    QuotaPool(WeeklyPool, "Command Code Weekly Limit", kickModel(account), WeeklyWindowMinutes, autoKickEnabled = false)
+    primaryPool(account, FiveHourPool, "5hr", SessionWindowMinutes),
+    QuotaPool(WeeklyPool, "1wk", kickModel(account), WeeklyWindowMinutes, autoKickEnabled = false)
   )
 
   override def configDir(profileDir: Path): Path = profileDir / ".commandcode"
@@ -233,10 +233,10 @@ class CommandCodeAgent extends Agent {
       )
     val windows = credits.flatMap(_.windowLimits).toList.flatMap { limits =>
       limits.fiveHour
-        .flatMap(window(_, FiveHourPool, "Command Code 5-Hour Window", SessionWindowMinutes, autoKick = true))
+        .flatMap(window(_, FiveHourPool, "5hr", SessionWindowMinutes, autoKick = true))
         .toList ++
         limits.weekly
-          .flatMap(window(_, WeeklyPool, "Command Code Weekly Limit", WeeklyWindowMinutes, autoKick = false))
+          .flatMap(window(_, WeeklyPool, "1wk", WeeklyWindowMinutes, autoKick = false))
           .toList
     }
     val monthly = for {
@@ -254,7 +254,7 @@ class CommandCodeAgent extends Agent {
       if total > 0.0
     } yield PoolUsage(
       poolId = MonthlyPool,
-      poolName = "Command Code Monthly Credits",
+      poolName = "1mo",
       windowResetAtEpochMs = periodEnd,
       remainingFraction = (remaining / total).max(0.0).min(1.0),
       windowMinutes = ((periodEnd - periodStart) / 60000L).max(1L),

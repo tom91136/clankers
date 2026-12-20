@@ -184,10 +184,9 @@ class CodexAgent extends Agent {
       used    <- window.usedPercent.toList
     } yield {
       val main = limitId == "codex"
-      val name = if (main) "Codex" else limit.limitName.getOrElse(limitId)
       PoolUsage(
         poolId = if (main && slot == PrimarySlot) MainPool else s"$limitId-$slot",
-        poolName = s"$name ${windowLabel(minutes)} limit",
+        poolName = if (main) windowLabel(minutes) else s"${limit.limitName.getOrElse(limitId)} ${windowLabel(minutes)}",
         windowResetAtEpochMs = window.resetsAt.fold(nowMs + minutes * 60000L)(_ * 1000L),
         remainingFraction = remainingOf(used),
         windowMinutes = minutes,
