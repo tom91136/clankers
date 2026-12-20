@@ -60,6 +60,19 @@ the account's profile:
 opencode auth export | docker compose exec -T -e HOME=/app/data/profiles/<id> clankers opencode auth import --standalone
 ```
 
+## Claude API credits
+
+Max and Ultra plans include a monthly Claude API credit, which expires at each renewal. Anthropic has no endpoint for the
+remaining balance, so Clankers subtracts the organisation's reported cost from the monthly amount. The report is usually up
+to 4 hours behind and covers every API key in the organisation.
+
+It needs an [admin key](https://platform.claude.com/keys/admin-keys), which only an organisation can create and which cannot
+be made read-only. Write it to `data/profiles/<id>/api-credits.json`, with any renewal date from the Console's billing page:
+
+```json
+{ "adminKey": "sk-ant-admin01-...", "monthlyUSD": 200, "renewsOn": "2026-12-20" }
+```
+
 ## Automatic kicks
 
 | Provider | Pools kicked |

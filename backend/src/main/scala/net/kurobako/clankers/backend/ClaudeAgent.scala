@@ -5,13 +5,18 @@ import cats.syntax.all.*
 import fs2.io.file.Files
 import fs2.io.file.Path
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import net.kurobako.clankers.shared.*
 import scala.concurrent.duration.*
 import scala.util.Try
 import scala.util.matching.Regex
+import scribe.cats.io
 import upickle.default.*
 import upickle.implicits.key
 
@@ -66,6 +71,16 @@ object ClaudeAgent extends Agent {
       limits: Option[List[ScopedLimit]] = None
   ) derives ReadWriter
 
+  private case class ApiCredits(adminKey: String, monthlyUSD: Double, renewsOn: String) derives ReadWriter
+
+  private case class Cost(amount: String) derives ReadWriter
+
+  private case class CostRow(cost: Cost) derives ReadWriter
+
+  private case class CostReport(data: List[CostRow]) derives ReadWriter
+
+  case class CreditPeriod(start: Instant, end: Instant)
+
   override val provider: Provider   = Provider.Claude
   override val title: String        = "Claude"
   override val binaryName: String   = "claude"
@@ -73,8 +88,11 @@ object ClaudeAgent extends Agent {
 
   private val SessionPool     = "default"
   private val WeeklyPool      = "claude-weekly"
+  private val CreditsPool     = "api-credits"
   private val OAuthUsageUrl   = "https://api.anthropic.com/api/oauth/usage"
   private val OAuthBetaHeader = "anthropic-beta: oauth-2025-04-20"
+  private val CostUrl         = "https://api.anthropic.com/v1/organizations/analytics/cost"
+  private val CostHeaders     = List("anthropic-version: 2026-10-21", "anthropic-beta: analytics-usage-cost-2026-08-24")
 
   private val AuthFailureMarkers = List(
     "oauth",
@@ -345,13 +363,65 @@ object ClaudeAgent extends Agent {
       }
     }.toList
 
-  override def discoverUsage(account: Account, profileDir: Path): IO[List[PoolUsage]] =
+  def creditPeriod(renewsOn: LocalDate, nowMs: Long): CreditPeriod = {
+    val today                     = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate
+    val months                    = ChronoUnit.MONTHS.between(YearMonth.from(renewsOn), YearMonth.from(today))
+    val completed                 = if (renewsOn.plusMonths(months).isAfter(today)) months - 1 else months
+    def renewal(n: Long): Instant = renewsOn.plusMonths(n).atStartOfDay(ZoneOffset.UTC).toInstant
+    CreditPeriod(renewal(completed), renewal(completed + 1))
+  }
+
+  def parseCreditUsage(body: String, monthlyUSD: Double, period: CreditPeriod, account: Account): Option[PoolUsage] =
+    for {
+      report <- decode[CostReport](body)
+      cents  <- report.data.traverse(_.cost.amount.toDoubleOption)
+      if monthlyUSD > 0.0
+    } yield limit(
+      account,
+      CreditsPool,
+      "API credits",
+      cents.sum / monthlyUSD,
+      period.end.toEpochMilli,
+      ChronoUnit.MINUTES.between(period.start, period.end)
+    )
+
+  private def readCredits(account: Account, file: Path): IO[PoolUsage] =
+    for {
+      text    <- Files[IO].readUtf8(file).compile.string
+      credits <- IO.fromOption(decode[ApiCredits](text))(
+        IllegalArgumentException(s"$file needs adminKey, monthlyUSD, and renewsOn")
+      )
+      renewsOn <- IO(LocalDate.parse(credits.renewsOn))
+      now      <- IO.realTime.map(_.toMillis)
+      period = creditPeriod(renewsOn, now)
+      body <- ProcessRunner.httpGet(
+        s"$CostUrl?starting_at=${period.start}",
+        s"x-api-key: ${credits.adminKey}" :: CostHeaders
+      )
+      usage <- IO.fromOption(parseCreditUsage(body, credits.monthlyUSD, period, account))(
+        IllegalStateException("no usable cost report returned")
+      )
+    } yield usage
+
+  private def discoverCredits(account: Account, profileDir: Path): IO[List[PoolUsage]] = {
+    val file = profileDir / "api-credits.json"
+    Files[IO].exists(file).ifM(readCredits(account, file).map(List(_)), IO.pure(Nil))
+      .handleErrorWith(e => io.warn(s"Could not read API credits of '${account.id}': ${e.getMessage}").as(Nil))
+  }
+
+  private def discoverPlan(account: Account, profileDir: Path): IO[List[PoolUsage]] =
     discoverFromApi(account, profileDir).flatMap {
       case Nil   => discoverFromCli(account, profileDir)
       case pools => IO.pure(pools)
     }.map { pools =>
       if (pools.exists(_.autoKickEnabled)) pools
       else pools.map(p => p.copy(autoKickEnabled = p.poolId == WeeklyPool))
+    }
+
+  override def discoverUsage(account: Account, profileDir: Path): IO[List[PoolUsage]] =
+    discoverPlan(account, profileDir).flatMap {
+      case Nil   => IO.pure(Nil)
+      case pools => discoverCredits(account, profileDir).map(pools ++ _)
     }
 
   private def discoverFromCli(account: Account, profileDir: Path): IO[List[PoolUsage]] =

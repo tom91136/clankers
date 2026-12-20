@@ -30,7 +30,7 @@ Run `curl -fsS http://localhost:8080/api/usage`. It prints one row per quota poo
 
 | Provider | Pools | Notes |
 |---|---|---|
-| Claude | `default` 5hr, `claude-weekly` all models, `claude-weekly-<model>` such as Fable | Accounts without a 5hr limit (Max 20x) have no `default` and auto-kick `claude-weekly`. Whole-percent precision. |
+| Claude | `default` 5hr, `claude-weekly` all models, `claude-weekly-<model>` such as Fable, `api-credits` 1mo | Accounts without a 5hr limit (Max 20x) have no `default` and auto-kick `claude-weekly`. Whole-percent precision. `api-credits` is the prepaid Claude API credit of the plan: separate from the plan limits, spent only through an API key, and usually up to 4 hours behind. |
 | Codex | `default` is the main limit, `<limitId>-primary` and `-secondary` for others | The window length depends on the plan, 1mo on a free plan. |
 | Antigravity | `gemini` and `claude` (Claude and GPT models) 5hr, `gemini-weekly` and `claude-weekly` 1wk | Each group's 5hr and 1wk pools share usage. A group's 5hr pool can be missing, for example while its 1wk pool is exhausted. |
 | OpenCode | `free`, `go` 5hr, `go-weekly`, `go-monthly` | `free` never reports usage. `go-weekly` resets on Monday at 00:00 UTC and `go-monthly` on the billing date. Whole-percent precision. |
