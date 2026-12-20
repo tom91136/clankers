@@ -159,6 +159,7 @@ object webapp {
 
   extension (settings: UiSettings) {
     def forEmbed: UiSettings = settings.copy(
+      showRate = false,
       showModel = false,
       showAccount = false,
       showKick = false,
@@ -838,7 +839,10 @@ object webapp {
         nowMs: Long
     ): Option[HtmlElement] = {
       val reset = Option.when(settings.showReset)(pool.windowResetAtEpochMs).flatten.map { ms =>
-        span(s"${Wording.resetsIn(ms, nowMs)} (${Clock.localDate(ms)})", title := formatGmt(ms))
+        val text =
+          if (embedded) Wording.resetsIn(ms, nowMs)
+          else s"${Wording.resetsIn(ms, nowMs)} (${Clock.localDate(ms)})"
+        span(text, title := formatGmt(ms))
       }
       val autoKicking = schedulerActive && account.autoKicks
       val status      = Option.when(settings.showReset && !embedded)(kickStatus(pool, autoKicking, nowMs))

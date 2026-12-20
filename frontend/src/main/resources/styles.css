@@ -195,7 +195,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .compact .select { min-height: 30px; }
 .compact .footer { margin-top: 12px; }
 .app.embed { padding: 0; }
-.embed .main { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: dense; }
-.embed .account { grid-column: span var(--columns); }
-.embed .pools { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
-.embed .note, .embed .notice { grid-column: 1 / -1; }
+.embed .main { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.embed .account { box-sizing: border-box; flex: var(--columns) 1 calc(var(--columns) * 190px); min-width: 0; padding: 6px 10px 8px; gap: 6px; }
+.embed .pools { --pool-gap: 16px; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
+.embed .pool { gap: 3px; }
+.embed .note, .embed .notice { flex: 1 0 100%; }
