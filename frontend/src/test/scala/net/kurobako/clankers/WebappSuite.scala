@@ -26,6 +26,16 @@ class WebappSuite extends FunSuite {
     assertEquals(Wording.ago(thenMs = 0L, nowMs = 2L * hourMs), "2 hours ago")
   }
 
+  test("Api.clearOverviewError: clears the overview error but keeps other notices") {
+    webapp.AppState.messageVar.set(Some("Error loading overview: TypeError: Failed to fetch"))
+    webapp.Api.clearOverviewError()
+    assertEquals(webapp.AppState.messageVar.now(), None)
+    webapp.AppState.messageVar.set(Some("Kicked opencode-primary"))
+    webapp.Api.clearOverviewError()
+    assertEquals(webapp.AppState.messageVar.now(), Some("Kicked opencode-primary"))
+    webapp.AppState.messageVar.set(None)
+  }
+
   test("Api.replaceAccount: swaps in the synced account and keeps the rest in order") {
     def row(id: String, loggedIn: Boolean) = AccountAccounting(
       account = Account(id = id, displayName = id, provider = Provider.Claude),

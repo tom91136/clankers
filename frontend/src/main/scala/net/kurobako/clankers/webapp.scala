@@ -237,6 +237,8 @@ object webapp {
 
     private val SettingsUrl = "/api/ui-settings"
 
+    private val OverviewError = "Error loading overview"
+
     private def send(method: dom.HttpMethod, url: String, body: Option[String]): Future[dom.Response] = {
       val init = new dom.RequestInit {}
       init.method = method
@@ -295,7 +297,7 @@ object webapp {
           applyOverview(text, synced)
           AppState.loadingVar.set(false)
         }
-        .recover { case NonFatal(e) => fail("Error loading overview")(e) }
+        .recover { case NonFatal(e) => fail(OverviewError)(e) }
 
     def fetchOverview(): Unit = {
       AppState.loadingVar.set(true)
@@ -333,14 +335,18 @@ object webapp {
       AppState.signInVar.update(_.filterNot((id, pending) => awaitsBrowser(pending) && signedIn(id)))
       AppState.overviewVar.set(Some(overview))
       AppState.lastLoadVar.set(Some(AppState.Load(Clock.now(), synced)))
+      clearOverviewError()
     }
+
+    private[clankers] def clearOverviewError(): Unit =
+      AppState.messageVar.update(_.filterNot(_.startsWith(s"$OverviewError: ")))
 
     def awaitsBrowser(pending: AppState.PendingSignIn): Boolean = pending.started.step == AuthStep.ShowCode
 
     def refreshOverview(): Unit = {
       val _ = readOverview
         .map(applyOverview(_, synced = false))
-        .recover { case NonFatal(e) => fail("Error loading overview")(e) }
+        .recover { case NonFatal(e) => fail(OverviewError)(e) }
     }
 
     private def errorText(text: String): String = Try(read[ApiError](text).message).getOrElse(text)
