@@ -20,12 +20,12 @@ import scribe.cats.io
 import upickle.default.*
 
 object Store {
-  private val AccountsFileName   = "accounts.json"
-  private val UsageFileName      = "usage-history.jsonl"
-  private val UiSettingsFileName = "ui-settings.json"
-  private val TempSuffix         = ".tmp"
-  private val DataFileNames      = List(AccountsFileName, UsageFileName, UiSettingsFileName)
-  private val DataPermissions    = PosixPermissions(PosixPermission.OwnerRead, PosixPermission.OwnerWrite)
+  private val AccountsFileName         = "accounts.json"
+  private val UsageFileName            = "usage-history.jsonl"
+  private val UiSettingsFileName       = "ui-settings.json"
+  private val TempSuffix               = ".tmp"
+  private val DataFileNames            = List(AccountsFileName, UsageFileName, UiSettingsFileName)
+  private[backend] val DataPermissions = PosixPermissions(PosixPermission.OwnerRead, PosixPermission.OwnerWrite)
 
   case class State(
       accounts: Map[String, Account] = Map.empty,
@@ -116,7 +116,7 @@ object Store {
       .compile
       .drain
 
-  private def writeAtomically(target: Path, content: String): IO[Unit] =
+  private[backend] def writeAtomically(target: Path, content: String): IO[Unit] =
     writeAtomically(target, fs2.Stream.emit(content))
 
   private def writeAtomically(target: Path, content: fs2.Stream[IO, String]): IO[Unit] =
@@ -149,10 +149,12 @@ object Store {
       name = usage.poolName,
       model = usage.model.getOrElse(pool.model),
       windowMinutes = usage.windowMinutes,
-      remainingFraction = Some(usage.remainingFraction),
-      autoKickEnabled = usage.autoKickEnabled
+      remainingFraction = Option.when(usage.spend.isEmpty)(usage.remainingFraction),
+      autoKickEnabled = usage.autoKickEnabled,
+      spend = usage.spend
     )
-    if (!usage.notStarted(nowMs))
+    if (usage.windowMinutes == 0L) updated.copy(windowStartedAtEpochMs = None, windowResetAtEpochMs = None)
+    else if (!usage.notStarted(nowMs))
       updated.copy(
         windowStartedAtEpochMs = Some(usage.windowResetAtEpochMs - updated.windowMs),
         windowResetAtEpochMs = Some(usage.windowResetAtEpochMs)
@@ -190,8 +192,9 @@ object Store {
     failing.updatedWith(accountId)(_.orElse(Some(nowMs)))
 
   private def candidatePools(pools: List[QuotaPool]): List[QuotaPool] = {
-    val kickable = pools.filter(_.autoKickEnabled)
-    if (kickable.nonEmpty) kickable else pools
+    val timed    = pools.filter(_.windowMinutes > 0L)
+    val kickable = timed.filter(_.autoKickEnabled)
+    if (kickable.nonEmpty) kickable else timed
   }
 
   private def earliestReset(pools: List[QuotaPool]): Option[Long] = pools.flatMap(_.windowResetAtEpochMs).minOption
@@ -205,6 +208,7 @@ object Store {
     case Provider.Agy         => AgyAgent
     case Provider.OpenCode    => OpenCodeAgent
     case Provider.CommandCode => CommandCodeAgent
+    case Provider.Tarka       => TarkaAgent
   }
 
   def binaries(agents: Provider => Agent): List[(Provider, Option[Path])] =
@@ -487,7 +491,7 @@ class Store(
               agent.untrackedPools
             )
             val updated = current.copy(pools = pools)
-            val entries = discovered.filterNot(_.notStarted(now)).map { d =>
+            val entries = discovered.filterNot(d => d.notStarted(now) || d.spend.isDefined).map { d =>
               UsagePace.Entry(
                 account.id,
                 d.poolId,

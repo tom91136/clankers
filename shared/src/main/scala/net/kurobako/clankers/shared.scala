@@ -28,7 +28,7 @@ object shared {
   }
 
   enum Provider derives Schema {
-    case Claude, Codex, Agy, OpenCode, CommandCode
+    case Claude, Codex, Agy, OpenCode, CommandCode, Tarka
 
     def slug: String = toString.toLowerCase
 
@@ -36,6 +36,37 @@ object shared {
   }
 
   val IconDirectory: String = "icons"
+
+  case class SeatStatus(
+      active: Int,
+      limit: Int,
+      waiting: Int,
+      averageWaitSeconds: Option[Double],
+      readAtEpochMs: Long
+  ) derives ReadWriter, Schema {
+    def summary: String = s"$active of $limit active, $waiting waiting"
+  }
+
+  case class TokenSpend(
+      inputTokens: Long,
+      cachedTokens: Long,
+      outputTokens: Long,
+      tarkaUSD: Double,
+      deepSeekUSD: Double,
+      monthlyFeeUSD: Option[Double] = None,
+      trend: List[Option[Double]] = Nil,
+      seats: Option[SeatStatus] = None
+  ) derives ReadWriter, Schema {
+    def uncachedTokens: Long = inputTokens - cachedTokens
+
+    def cachedPercent: Long = if (inputTokens > 0L) math.round(cachedTokens * 100.0 / inputTokens) else 0L
+
+    def tokenSummary: String =
+      s"${Format.tokens(uncachedTokens)} in, ${Format.tokens(cachedTokens)} cached, ${Format.tokens(outputTokens)} out"
+
+    def feePercent: Option[Double] =
+      monthlyFeeUSD.filter(_ > 0.0).map(fee => PoolProgress.roundTenth(tarkaUSD / fee * 100.0))
+  }
 
   case class QuotaPool(
       id: String,
@@ -46,7 +77,8 @@ object shared {
       windowResetAtEpochMs: Option[Long] = None,
       lastKickedAtEpochMs: Option[Long] = None,
       remainingFraction: Option[Double] = None,
-      autoKickEnabled: Boolean = true
+      autoKickEnabled: Boolean = true,
+      spend: Option[TokenSpend] = None
   ) derives ReadWriter, Schema {
     def windowMs: Long = windowMinutes * 60000L
   }
@@ -117,7 +149,7 @@ object shared {
   }
 
   enum AuthMethod derives Schema {
-    case DeviceCode, TokenInjection, ApiKey, Interactive
+    case DeviceCode, TokenInjection, ApiKey, Interactive, SessionCookie
   }
 
   case class AuthStartRequest(method: AuthMethod = AuthMethod.DeviceCode) derives ReadWriter, Schema
@@ -339,6 +371,16 @@ object shared {
       val tenths = math.round(math.abs(value) * 10.0)
       s"${if (value < 0 && tenths > 0) "-" else ""}${tenths / 10}.${tenths % 10}"
     }
+
+    def usd(value: Double): String = {
+      val cents = math.round(value * 100.0)
+      s"$$${cents / 100}.${(cents % 100) / 10}${cents % 10}"
+    }
+
+    def tokens(count: Long): String =
+      if (count >= 10000000L) s"${math.round(count / 1e6)}M"
+      else if (count >= 1000000L) s"${decimal(count / 1e6)}M"
+      else s"${decimal(count / 1e3)}k"
 
     def latestRate(pace: List[Option[Double]]): Option[String] = pace.flatten.lastOption.map(v => s"${decimal(v)}x")
 

@@ -8,6 +8,10 @@ import fs2.io.file.CopyFlags
 import fs2.io.file.Files
 import fs2.io.file.Path
 import java.io.File
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import net.kurobako.clankers.shared.*
 import scala.concurrent.duration.*
 import scala.util.Try
@@ -35,11 +39,23 @@ object Agent {
       remainingFraction: Double,
       windowMinutes: Long = SessionWindowMinutes,
       autoKickEnabled: Boolean = true,
-      model: Option[String] = None
+      model: Option[String] = None,
+      spend: Option[TokenSpend] = None
   ) {
     // an unstarted window reports its reset as one full window from each read, so the reset moves with the clock
     def notStarted(nowMs: Long): Boolean =
-      remainingFraction >= 1.0 && windowResetAtEpochMs >= nowMs + windowMinutes * 60000L - ClockToleranceMs
+      spend.isEmpty && remainingFraction >= 1.0 &&
+        windowResetAtEpochMs >= nowMs + windowMinutes * 60000L - ClockToleranceMs
+  }
+
+  case class Period(start: Instant, end: Instant)
+
+  def monthlyPeriod(anchor: OffsetDateTime, nowMs: Long): Period = {
+    val now                       = Instant.ofEpochMilli(nowMs).atOffset(anchor.getOffset)
+    val months                    = ChronoUnit.MONTHS.between(YearMonth.from(anchor), YearMonth.from(now))
+    val completed                 = if (anchor.plusMonths(months).isAfter(now)) months - 1 else months
+    def renewal(n: Long): Instant = anchor.plusMonths(n).toInstant
+    Period(renewal(completed), renewal(completed + 1))
   }
 
   def windowLabel(minutes: Long): String =
@@ -136,7 +152,7 @@ trait Agent {
 
   final def startAuth(account: Account, profileDir: Path, req: AuthStartRequest): IO[SignIn] =
     req.method match {
-      case AuthMethod.ApiKey | AuthMethod.TokenInjection =>
+      case AuthMethod.ApiKey | AuthMethod.TokenInjection | AuthMethod.SessionCookie =>
         IO.pure(SignIn(answer(account, req.method, AuthStep.PasteSecret, secretInstructions)))
       case AuthMethod.DeviceCode | AuthMethod.Interactive => beginLogin(account, profileDir, req.method)
     }

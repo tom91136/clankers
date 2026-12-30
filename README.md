@@ -1,6 +1,6 @@
 # Clankers
 
-A quota usage dashboard for Claude Code, Codex, Antigravity (`agy`), OpenCode, and Command Code subscriptions.
+A quota usage dashboard for Claude Code, Codex, Antigravity (`agy`), OpenCode, Command Code, and Tarka subscriptions.
 
 Providers start a quota window at the first prompt, so an account left idle after a reset loses that time. Clankers
 starts the next window by sending a one-line prompt to a cheap model as soon as the last one resets.
@@ -40,6 +40,7 @@ All accounts start signed out:
 | Antigravity | Open the page, then paste the code it shows within 60 seconds |
 | OpenCode | Open the page and enter the code for the Console, or add a Go API key |
 | Command Code | Add an API key |
+| Tarka | Paste a console request copied as cURL, as described below |
 
 Outside the container, Antigravity sign-in needs `script` from util-linux.
 
@@ -72,6 +73,20 @@ be made read-only. Write it to `data/profiles/<id>/api-credits.json`, with any r
 ```json
 { "adminKey": "sk-ant-admin01-...", "monthlyUSD": 200, "renewsOn": "2026-12-20" }
 ```
+
+## Tarka
+
+A Tarka Unlimited seat has no quota window, so its cards show the tokens used, what they would have cost at Tarka's
+pay-as-you-go rate and at DeepSeek's list price, and the seat's busy slots. Tarka's command-line tool and API keys report
+neither the slots nor cache hits, so Clankers reads the web console's billing endpoint with your session cookie.
+
+Sign in to `tarkahq.com/console` in a private window. In the developer tools, open the Network tab, right-click the
+`workspace?days=30` request, and copy it as cURL. Paste that into the dashboard, then close the window without signing
+out. Clankers keeps only the cookie and the workspace ID. The cookie gives the same access to the console as your own
+login, including billing.
+
+The endpoint reports totals, so Clankers builds the history from the increases between polls and stores it in
+`data/profiles/<id>/tarka-usage.json`. Whether it accepts more than 30 days is not yet known.
 
 ## Automatic kicks
 

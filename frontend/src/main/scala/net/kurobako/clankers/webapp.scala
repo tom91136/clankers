@@ -604,6 +604,7 @@ object webapp {
     private def signInLabel(method: AuthMethod): String = method match {
       case AuthMethod.ApiKey | AuthMethod.TokenInjection  => "Add API key"
       case AuthMethod.DeviceCode | AuthMethod.Interactive => "Sign in"
+      case AuthMethod.SessionCookie                       => "Add session cookie"
     }
 
     private def answerField(id: String, pending: AppState.PendingSignIn, kind: String, hint: String)(
@@ -632,7 +633,8 @@ object webapp {
             AuthSubmitRequest(confirmationCode = Some(code))
           }
         case AuthStep.PasteSecret =>
-          answerField(id, pending, "password", "API key")(key => AuthSubmitRequest(apiKey = Some(key)))
+          val hint = if (started.method == AuthMethod.SessionCookie) "Copied cURL command" else "API key"
+          answerField(id, pending, "password", hint)(key => AuthSubmitRequest(apiKey = Some(key)))
         case AuthStep.ShowCode => started.userCode.toList.map(code => span(cls := "user-code", code))
         case AuthStep.Failed   => Nil
       }
@@ -651,15 +653,16 @@ object webapp {
       val aa       = model.aa
       val settings = model.settings
       val account  = aa.account
+      val kickable = settings.showKick && !aa.pools.exists(_.pool.spend.isDefined)
       val signIns  = aa.signIns.map { method =>
         smallButton(signInLabel(method), "warn", Api.startSignIn(account.id, method))
       }
       val actions = signIns ::: List(
         Option.when(settings.showAccount)(smallButton("Sync usage", "", Api.syncAccount(account.id))),
-        Option.when(settings.showKick)(
+        Option.when(kickable)(
           smallButton("Kick account", "", Api.kickAccount(account.id, force = false))
         ),
-        Option.when(settings.showKick)(
+        Option.when(kickable)(
           smallButton("Force kick account", "warn", Api.kickAccount(account.id, force = true))
         )
       ).flatten
@@ -668,7 +671,7 @@ object webapp {
         ProviderLogo(account.provider),
         h2(cls := "account-name", title := account.id, account.displayName),
         if (settings.showAccount) span(cls := "muted", status(aa)) else emptyNode,
-        if (settings.showKick) {
+        if (kickable) {
           span(
             cls := "muted",
             s"Kick model ${account.kickModel.getOrElse("default")}, prompt '${account.kickPrompt}'"
@@ -686,7 +689,7 @@ object webapp {
         if (model.pools.isEmpty) p(cls := "note", "No quota pools detected yet.")
         else div(
           cls := "pools",
-          model.pools.sortBy(_.pool.windowMinutes).map { pa =>
+          model.pools.sortBy(pa => PoolCard.order(pa.pool)).map { pa =>
             PoolCard(model.aa.account, pa, model.settings, model.schedulerActive, model.nowMs)
           }
         )
@@ -708,7 +711,56 @@ object webapp {
 
   object PoolCard {
 
+    def order(pool: QuotaPool): Long = if (pool.windowMinutes > 0L) pool.windowMinutes else Long.MaxValue
+
     def apply(
+        account: Account,
+        pa: PoolAccounting,
+        settings: UiSettings,
+        schedulerActive: Boolean,
+        nowMs: Long
+    ): HtmlElement =
+      pa.pool.spend.fold(quotaCard(account, pa, settings, schedulerActive, nowMs))(spendCard(pa, _, settings, nowMs))
+
+    private def spendCard(pa: PoolAccounting, spend: TokenSpend, settings: UiSettings, nowMs: Long): HtmlElement = {
+      val pool     = pa.pool
+      val progress = PoolProgress.of(pool, pa.windowStatus, nowMs)
+      val cycle    = progress.toList.flatMap { prog =>
+        List(
+          Some(barRow("Time", "time", prog.timeRounded)),
+          spend.feePercent.map(barRow("Of fee", "credits", _)),
+          Option.when(settings.showTrend)(trendRow(spend.trend, prog.timePercent, guideEnd = 0.0))
+        ).flatten
+      }
+      val renews = resetNote(settings, pool.windowResetAtEpochMs) { ms =>
+        if (ms <= nowMs) "Renewing" else s"Renews in ${Format.countdown(ms - nowMs)}"
+      }
+      articleTag(
+        cls := "pool",
+        div(
+          cls := "pool-head",
+          h3(cls := "pool-name", title := pool.id, pool.name),
+          spend.monthlyFeeUSD.map(fee => span(cls := "pace", s"${Format.usd(fee)} a month"))
+        ),
+        cycle,
+        amountRow("Tokens", spend.tokenSummary),
+        div(
+          cls := "prices",
+          span(s"DeepSeek PAYG ${Format.usd(spend.deepSeekUSD)}"),
+          span(s"Tarka PAYG ${Format.usd(spend.tarkaUSD)}")
+        ),
+        spend.seats.map(slotRow),
+        div(
+          cls := "meta",
+          renews,
+          span(s"${spend.cachedPercent}% of input cached"),
+          spend.seats.map(_.waiting).filter(_ > 0).map(n => span(cls := "warn-note", s"$n waiting")),
+          spend.seats.flatMap(_.averageWaitSeconds).map(s => span(s"${Format.decimal(s)}s average queue wait"))
+        )
+      )
+    }
+
+    private def quotaCard(
         account: Account,
         pa: PoolAccounting,
         settings: UiSettings,
@@ -756,13 +808,27 @@ object webapp {
 
     private def textRow(label: String, text: String): HtmlElement = row(label, span(cls := "empty", text), span())
 
+    private def amountRow(label: String, value: String): HtmlElement =
+      div(cls := "row amount", span(cls := "row-label", label), span(cls := "row-value", value))
+
+    private def slotRow(seats: SeatStatus): HtmlElement =
+      row(
+        "Slots",
+        div(
+          cls         := "slots",
+          aria.hidden := true,
+          List.tabulate(seats.limit)(i => div(cls := (if (i < seats.active) "slot used" else "slot")))
+        ),
+        span(cls := "row-value", s"${seats.active}/${seats.limit}")
+      ).amend(title := s"${seats.summary} at ${formatGmt(seats.readAtEpochMs)}")
+
     private def barRow(label: String, kind: String, percent: Double): HtmlElement =
       row(
         label,
         div(
           cls         := "track",
           aria.hidden := true,
-          div(cls := s"fill $kind", styleProp("--w") := s"$percent%")
+          div(cls := s"fill $kind", styleProp("--w") := s"${math.min(100.0, percent)}%")
         ),
         span(cls := s"row-value $kind", Wording.percent(percent))
       )
@@ -790,14 +856,14 @@ object webapp {
         lines.map(line => svg.polyline(svg.cls := "line", svg.points := Sparkline.pointsAttr(line)))
       )
 
-    private def trendRow(used: List[Option[Double]], elapsedPercent: Double): HtmlElement = {
+    private def trendRow(used: List[Option[Double]], elapsedPercent: Double, guideEnd: Double = 100.0): HtmlElement = {
       val trend  = Sparkline.Trend()
       val points = trend.points(used, elapsedPercent)
       if (points.isEmpty) textRow("Trend", "No readings yet")
       else
         row(
           "Trend",
-          chart("spark", trend.width, trend.height, trend.y(0.0), trend.y(100.0), List(points)),
+          chart("spark", trend.width, trend.height, trend.y(0.0), trend.y(guideEnd), List(points)),
           span()
         )
     }
@@ -834,6 +900,14 @@ object webapp {
         span(cls := s"kick $state", (label :: Option.when(autoKicking)(nextKick(pool, nowMs)).toList).mkString(", "))
       } else span(cls := "kick off", "No auto-kick")
 
+    private def resetNote(settings: UiSettings, resetAtEpochMs: Option[Long])(
+        wording: Long => String
+    ): Option[HtmlElement] =
+      Option.when(settings.showReset)(resetAtEpochMs).flatten.map { ms =>
+        val text = wording(ms)
+        span(if (embedded) text else s"$text (${Clock.localDate(ms)})", title := formatGmt(ms))
+      }
+
     private def meta(
         account: Account,
         pool: QuotaPool,
@@ -841,12 +915,7 @@ object webapp {
         schedulerActive: Boolean,
         nowMs: Long
     ): Option[HtmlElement] = {
-      val reset = Option.when(settings.showReset)(pool.windowResetAtEpochMs).flatten.map { ms =>
-        val text =
-          if (embedded) Wording.resetsIn(ms, nowMs)
-          else s"${Wording.resetsIn(ms, nowMs)} (${Clock.localDate(ms)})"
-        span(text, title := formatGmt(ms))
-      }
+      val reset       = resetNote(settings, pool.windowResetAtEpochMs)(Wording.resetsIn(_, nowMs))
       val autoKicking = schedulerActive && account.autoKicks
       val status      = Option.when(settings.showReset && !embedded)(kickStatus(pool, autoKicking, nowMs))
       val model       = Option.when(settings.showModel) {
@@ -1020,6 +1089,7 @@ object webapp {
       case Provider.Agy         => "#4285f4"
       case Provider.OpenCode    => "#a78bfa"
       case Provider.CommandCode => "#34d399"
+      case Provider.Tarka       => "#e879a6"
     }
 
     def apply(provider: Provider): HtmlElement =

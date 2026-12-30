@@ -8,7 +8,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
-import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
@@ -78,8 +77,6 @@ object ClaudeAgent extends Agent {
   private case class CostRow(cost: Cost) derives ReadWriter
 
   private case class CostReport(data: List[CostRow]) derives ReadWriter
-
-  case class CreditPeriod(start: Instant, end: Instant)
 
   override val provider: Provider   = Provider.Claude
   override val title: String        = "Claude"
@@ -363,15 +360,10 @@ object ClaudeAgent extends Agent {
       }
     }.toList
 
-  def creditPeriod(renewsOn: LocalDate, nowMs: Long): CreditPeriod = {
-    val today                     = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).toLocalDate
-    val months                    = ChronoUnit.MONTHS.between(YearMonth.from(renewsOn), YearMonth.from(today))
-    val completed                 = if (renewsOn.plusMonths(months).isAfter(today)) months - 1 else months
-    def renewal(n: Long): Instant = renewsOn.plusMonths(n).atStartOfDay(ZoneOffset.UTC).toInstant
-    CreditPeriod(renewal(completed), renewal(completed + 1))
-  }
+  def creditPeriod(renewsOn: LocalDate, nowMs: Long): Period =
+    monthlyPeriod(renewsOn.atStartOfDay.atOffset(ZoneOffset.UTC), nowMs)
 
-  def parseCreditUsage(body: String, monthlyUSD: Double, period: CreditPeriod, account: Account): Option[PoolUsage] =
+  def parseCreditUsage(body: String, monthlyUSD: Double, period: Period, account: Account): Option[PoolUsage] =
     for {
       report <- decode[CostReport](body)
       cents  <- report.data.traverse(_.cost.amount.toDoubleOption)

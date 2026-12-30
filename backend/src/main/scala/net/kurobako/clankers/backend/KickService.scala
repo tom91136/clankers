@@ -70,7 +70,7 @@ class KickService(
         IO.pure(Left(ApiError("DISABLED", message)))
       case Some(account) =>
         IO.realTime.map(_.toMillis).flatMap { now =>
-          val considered = store.poolsOf(account).filter(p => req.poolId.forall(_ == p.id))
+          val considered = store.poolsOf(account).filter(p => p.spend.isEmpty && req.poolId.forall(_ == p.id))
           val due        =
             if (req.force) considered
             else considered.filter(store.computePoolStatus(_, autoKickEnabled = true, nowMs = now).needsKick)

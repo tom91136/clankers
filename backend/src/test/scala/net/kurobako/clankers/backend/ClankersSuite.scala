@@ -560,7 +560,7 @@ class ClankersSuite extends CatsEffectSuite {
       overview <- store.getUnifiedOverview(schedulerActive = true, checkIntervalSecs = 60L)
       _ = assertEquals(overview.totalAccounts, Provider.values.length)
       _ = assertEquals(overview.activeWindows, 0)
-      _ = assertEquals(overview.accountsNeedingKick, Provider.values.length)
+      _ = assertEquals(overview.accountsNeedingKick, Provider.values.count(_ != Provider.Tarka))
       _ = assertEquals(overview.schedulerActive, true)
       _ = assertEquals(overview.schedulerCheckIntervalSeconds, 60L)
       _ <- Files[IO].deleteRecursively(tempDir)

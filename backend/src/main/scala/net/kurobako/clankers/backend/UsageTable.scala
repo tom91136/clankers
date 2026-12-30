@@ -37,9 +37,28 @@ object UsageTable {
     )
   }
 
+  private def spendLine(accountId: String, pool: QuotaPool, spend: TokenSpend, nowMs: Long): String = {
+    val fee = spend.feePercent.zip(spend.monthlyFeeUSD).map { (percent, fee) =>
+      s"Tarka PAYG is ${Format.decimal(percent)}% of the ${Format.usd(fee)} fee"
+    }
+    val renews = pool.windowResetAtEpochMs.filter(_ > nowMs).map(ms => s"renews in ${Format.countdown(ms - nowMs)}")
+    val parts  = List(
+      Some(spend.tokenSummary),
+      Some(s"${Format.usd(spend.tarkaUSD)} at Tarka PAYG"),
+      Some(s"${Format.usd(spend.deepSeekUSD)} at DeepSeek list price"),
+      fee,
+      spend.seats.map(seats => s"slots ${seats.summary}"),
+      renews
+    ).flatten
+    s"$accountId ${pool.name}: ${parts.mkString(", ")}"
+  }
+
   def render(overview: UnifiedOverview, pollSeconds: Long, nowMs: Long): String = {
     val rows = UsageHeader :: overview.accounts.flatMap { aa =>
-      aa.pools.sortBy(_.pool.windowMinutes).map(usageRow(aa.account.id, _, nowMs))
+      aa.pools.filter(_.pool.spend.isEmpty).sortBy(_.pool.windowMinutes).map(usageRow(aa.account.id, _, nowMs))
+    }
+    val spent = overview.accounts.flatMap { aa =>
+      aa.pools.flatMap(pa => pa.pool.spend.map(spendLine(aa.account.id, pa.pool, _, nowMs)))
     }
     val widths = UsageHeader.indices.map(i => rows.map(_(i).length).max)
     val table  =
@@ -48,6 +67,6 @@ object UsageTable {
       aa.usageFailingSinceEpochMs.map(since => s"! ${aa.account.id}: ${Format.usageUnread(since, nowMs)}")
     }
     val title = s"as of ${formatGmt(nowMs)}, usage re-read every ${Format.every(pollSeconds)}"
-    (title :: table ::: stale).mkString("", "\n", "\n")
+    (title :: table ::: spent ::: stale).mkString("", "\n", "\n")
   }
 }
