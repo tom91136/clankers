@@ -122,10 +122,13 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .track { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }
 .fill { height: 100%; width: var(--w); border-radius: 5px; background: var(--accent); }
 .fill.time { background: var(--neutral); }
-.slots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
-.slot { height: 10px; border-radius: 3px; background: var(--border); }
-.slot.used { background: var(--green-text); }
 .spark { display: block; width: 100%; height: 36px; }
+.chart { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 6px; font-size: 11px; color: var(--muted); }
+.chart-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 1; }
+.chart-plot { height: 56px; border-left: 1px solid var(--guide); border-bottom: 1px solid var(--guide); }
+.chart .chart-plot .spark { height: 100%; }
+.chart-x { grid-column: 2; display: flex; justify-content: space-between; }
+.chart-now { align-self: center; font-size: 13px; }
 .spark.rate { height: 28px; }
 .spark * { vector-effect: non-scaling-stroke; }
 .spark .guide { stroke: var(--guide); stroke-width: 1; stroke-dasharray: 3 3; }
@@ -207,9 +210,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .embed .pool { gap: 3px; }
 .embed .main > .note, .embed .main > .notice { flex: 1 0 100%; }
 .embed .account:has(.prices) { flex-basis: 440px; }
-.embed .pool:has(.prices) .row:has(svg), .embed .pool:has(.slots) .row.amount { display: none; }
+.embed .pool:has(.prices) .row:has(svg), .embed .pool:has(.prices):has(.track) .row.amount { display: none; }
+.embed .chart-plot { height: 30px; }
 .embed .row.amount { grid-template-columns: minmax(0, 1fr); font-size: 12px; }
 .embed .row.amount .row-label { display: none; }
 .embed .row.amount .row-value { text-align: left; white-space: nowrap; }
-.embed .pool:has(.slots) .meta { column-gap: 8px; }
-.embed .pool:has(.slots) .meta span:not(:first-child):not(.warn-note) { display: none; }
+.embed .pool:has(.track):has(.prices) .meta { column-gap: 8px; }
+.embed .pool:has(.track):has(.prices) .meta span:not(:first-child) { display: none; }

@@ -101,7 +101,25 @@ object TarkaAgent extends TarkaAgent {
 
   case class Reading(inputTokens: Long, cachedTokens: Long, outputTokens: Long, joinedMs: Long, atMs: Long)
 
-  private val HourMs = 3600000L
+  private val HourMs         = 3600000L
+  private val UnmergedMs     = 24L * HourMs
+  private val ThroughputMs   = 300000L
+  private val ThroughputSize = 72
+
+  private def hourly(slices: Vector[Slice], beforeMs: Long): Vector[Slice] =
+    slices.foldLeft(Vector.empty[Slice]) { (done, next) =>
+      done.lastOption
+        .filter(last => next.toMs < beforeMs && last.toMs == next.fromMs && last.fromMs / HourMs == next.toMs / HourMs)
+        .fold(done :+ next) { last =>
+          done.init :+ Slice(
+            last.fromMs,
+            next.toMs,
+            last.inputTokens + next.inputTokens,
+            last.cachedTokens + next.cachedTokens,
+            last.outputTokens + next.outputTokens
+          )
+        }
+    }
 
   def record(ledger: Option[Ledger], reading: Reading): Ledger = {
     val joinedMs = ledger.fold(reading.joinedMs)(l => math.min(l.joinedMs, reading.joinedMs))
@@ -115,20 +133,7 @@ object TarkaAgent extends TarkaAgent {
       outputTokens = output
     )
     val slices = ledger.fold(Vector.empty[Slice])(_.slices)
-    val next   =
-      if (input == 0L && output == 0L) slices
-      else
-        slices.lastOption
-          .filter(last => last.toMs == added.fromMs && last.fromMs / HourMs == reading.atMs / HourMs)
-          .fold(slices :+ added) { last =>
-            slices.init :+ Slice(
-              last.fromMs,
-              added.toMs,
-              last.inputTokens + added.inputTokens,
-              last.cachedTokens + added.cachedTokens,
-              last.outputTokens + added.outputTokens
-            )
-          }
+    val next   = if (input == 0L && output == 0L) slices else hourly(slices :+ added, reading.atMs - UnmergedMs)
     Ledger(
       inputTokens = reading.inputTokens,
       cachedTokens = reading.cachedTokens,
@@ -188,6 +193,18 @@ object TarkaAgent extends TarkaAgent {
     }
   }
 
+  def throughput(slices: Vector[Slice], readMs: Long): Throughput = {
+    val startMs = readMs - ThroughputSize * ThroughputMs
+    val rates   = List.tabulate(ThroughputSize) { bucket =>
+      val fromMs = startMs + bucket * ThroughputMs
+      Option.when(slices.headOption.exists(_.fromMs <= fromMs)) {
+        val tokens = slices.map(s => s.outputTokens * s.shareWithin(fromMs, fromMs + ThroughputMs)).sum
+        tokens / (ThroughputMs / 1000.0)
+      }
+    }
+    Throughput(startMs, readMs, rates)
+  }
+
   def pools(ledger: Ledger, workspace: Workspace, nowMs: Long): List[Agent.PoolUsage] = {
     val joined  = Instant.ofEpochMilli(ledger.joinedMs).atOffset(ZoneOffset.UTC)
     val cycle   = Agent.monthlyPeriod(joined, nowMs)
@@ -217,7 +234,11 @@ object TarkaAgent extends TarkaAgent {
         remainingFraction = 1.0,
         windowMinutes = 0L,
         autoKickEnabled = false,
-        spend = Some(spend(ledger.slices, 0L, Long.MaxValue, tarka))
+        spend = Some(
+          spend(ledger.slices, 0L, Long.MaxValue, tarka).copy(throughput =
+            Some(throughput(ledger.slices, ledger.readMs))
+          )
+        )
       )
     )
   }

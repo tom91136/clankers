@@ -151,6 +151,8 @@ object webapp {
 
     def timeOnly(epochMs: Long): String = Time.format(local(epochMs))
 
+    def hourMinute(epochMs: Long): String = timeOnly(epochMs).take(5)
+
     def localDate(epochMs: Long): String = Date.format(local(epochMs))
   }
 
@@ -749,14 +751,13 @@ object webapp {
           span(s"DeepSeek PAYG ${Format.usd(spend.deepSeekUSD)}"),
           span(s"Tarka PAYG ${Format.usd(spend.tarkaUSD)}")
         ),
-        spend.seats.map(slotRow),
         div(
           cls := "meta",
           renews,
           span(s"${spend.cachedPercent}% of input cached"),
-          spend.seats.map(_.waiting).filter(_ > 0).map(n => span(cls := "warn-note", s"$n waiting")),
           spend.seats.flatMap(_.averageWaitSeconds).map(s => span(s"${Format.decimal(s)}s average queue wait"))
-        )
+        ),
+        spend.throughput.map(throughputChart)
       )
     }
 
@@ -811,16 +812,24 @@ object webapp {
     private def amountRow(label: String, value: String): HtmlElement =
       div(cls := "row amount", span(cls := "row-label", label), span(cls := "row-value", value))
 
-    private def slotRow(seats: SeatStatus): HtmlElement =
-      row(
-        "Slots",
-        div(
-          cls         := "slots",
-          aria.hidden := true,
-          List.tabulate(seats.limit)(i => div(cls := (if (i < seats.active) "slot used" else "slot")))
-        ),
-        span(cls := "row-value", s"${seats.active}/${seats.limit}")
-      ).amend(title := s"${seats.summary} at ${formatGmt(seats.readAtEpochMs)}")
+    private def throughputChart(series: Throughput): HtmlElement = {
+      val known                         = series.perSecond.flatten
+      val peak                          = known.maxOption.getOrElse(0.0)
+      val average                       = if (known.isEmpty) 0.0 else known.sum / known.size
+      val latest                        = known.lastOption.getOrElse(0.0)
+      val rate                          = Sparkline.Rate(height = 56.0, cap = math.max(peak, 1.0))
+      val guide                         = rate.y(average)
+      def tokens(value: Double): String =
+        if (value < 1000.0) math.round(value).toString else Format.tokens(math.round(value))
+      div(
+        cls   := "chart",
+        title := s"Output tokens per second from all sessions, ${tokens(average)} average",
+        div(cls  := "chart-y", span(tokens(peak)), span(tokens(peak / 2.0)), span("0")),
+        div(cls  := "chart-plot", chart("spark", rate.width, rate.height, guide, guide, rate.runs(series.perSecond))),
+        span(cls := "chart-now row-value rate", s"${tokens(latest)} TPS"),
+        div(cls  := "chart-x", span(Clock.hourMinute(series.fromMs)), span(Clock.hourMinute(series.toMs)))
+      )
+    }
 
     private def barRow(label: String, kind: String, percent: Double): HtmlElement =
       row(

@@ -72,11 +72,17 @@ class TarkaSuite extends CatsEffectSuite {
     assertEquals(ledger.slices, Vector(Slice(at(joined), at("2026-12-30T00:00:00Z"), 1000L, 500L, 10L)))
   }
 
-  test("later reads add the increase and merge within an hour") {
+  test("later reads add the increase and merge within an hour after a day") {
     val first  = record(None, 1000L, 10L, "2026-12-30T11:00:00Z")
     val second = record(Some(first), 1500L, 12L, "2026-12-30T11:05:00Z")
     val third  = record(Some(second), 1800L, 15L, "2026-12-30T11:10:00Z")
-    assertEquals(third.slices.drop(1), Vector(Slice(first.readMs, third.readMs, 800L, 400L, 5L)))
+    assertEquals(
+      third.slices.drop(1),
+      Vector(Slice(first.readMs, second.readMs, 500L, 250L, 2L), Slice(second.readMs, third.readMs, 300L, 150L, 3L))
+    )
+    val later = record(Some(third), 1900L, 16L, "2026-12-31T12:00:00Z")
+    assertEquals(later.slices.drop(1).head, Slice(first.readMs, third.readMs, 800L, 400L, 5L))
+    assertEquals(later.slices.size, 3)
   }
 
   test("an unchanged total adds no slice") {

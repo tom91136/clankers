@@ -47,6 +47,8 @@ object shared {
     def summary: String = s"$active of $limit active, $waiting waiting"
   }
 
+  case class Throughput(fromMs: Long, toMs: Long, perSecond: List[Option[Double]]) derives ReadWriter, Schema
+
   case class TokenSpend(
       inputTokens: Long,
       cachedTokens: Long,
@@ -55,7 +57,8 @@ object shared {
       deepSeekUSD: Double,
       monthlyFeeUSD: Option[Double] = None,
       trend: List[Option[Double]] = Nil,
-      seats: Option[SeatStatus] = None
+      seats: Option[SeatStatus] = None,
+      throughput: Option[Throughput] = None
   ) derives ReadWriter, Schema {
     def uncachedTokens: Long = inputTokens - cachedTokens
 
