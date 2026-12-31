@@ -205,4 +205,11 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .embed .account { box-sizing: border-box; flex: var(--columns) 1 calc(var(--columns) * 190px); min-width: 0; padding: 6px 10px 8px; gap: 6px; }
 .embed .pools { --pool-gap: 16px; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
 .embed .pool { gap: 3px; }
-.embed .note, .embed .notice { flex: 1 0 100%; }
+.embed .main > .note, .embed .main > .notice { flex: 1 0 100%; }
+.embed .account:has(.prices) { flex-basis: 440px; }
+.embed .pool:has(.prices) .row:has(svg), .embed .pool:has(.slots) .row.amount { display: none; }
+.embed .row.amount { grid-template-columns: minmax(0, 1fr); font-size: 12px; }
+.embed .row.amount .row-label { display: none; }
+.embed .row.amount .row-value { text-align: left; white-space: nowrap; }
+.embed .pool:has(.slots) .meta { column-gap: 8px; }
+.embed .pool:has(.slots) .meta span:not(:first-child):not(.warn-note) { display: none; }
