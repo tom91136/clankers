@@ -49,6 +49,11 @@ object shared {
 
   case class Throughput(fromMs: Long, toMs: Long, perSecond: List[Option[Double]]) derives ReadWriter, Schema
 
+  enum Health derives ReadWriter, Schema { case Up, Degraded, Down }
+
+  case class Availability(fromMs: Long, toMs: Long, checks: List[Option[Health]], dayPercent: Option[Double])
+      derives ReadWriter, Schema
+
   case class TokenSpend(
       inputTokens: Long,
       cachedTokens: Long,
@@ -58,7 +63,8 @@ object shared {
       monthlyFeeUSD: Option[Double] = None,
       trend: List[Option[Double]] = Nil,
       seats: Option[SeatStatus] = None,
-      throughput: Option[Throughput] = None
+      throughput: Option[Throughput] = None,
+      availability: Option[Availability] = None
   ) derives ReadWriter, Schema {
     def uncachedTokens: Long = inputTokens - cachedTokens
 

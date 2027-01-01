@@ -748,8 +748,8 @@ object webapp {
         amountRow("Tokens", spend.tokenSummary),
         div(
           cls := "prices",
-          span(s"DeepSeek PAYG ${Format.usd(spend.deepSeekUSD)}"),
-          span(s"Tarka PAYG ${Format.usd(spend.tarkaUSD)}")
+          span("DeepSeek ", b(Format.usd(spend.deepSeekUSD))),
+          span("Tarka ", b(Format.usd(spend.tarkaUSD)))
         ),
         div(
           cls := "meta",
@@ -757,7 +757,8 @@ object webapp {
           span(s"${spend.cachedPercent}% of input cached"),
           spend.seats.flatMap(_.averageWaitSeconds).map(s => span(s"${Format.decimal(s)}s average queue wait"))
         ),
-        spend.throughput.map(throughputChart)
+        spend.throughput.map(throughputChart),
+        spend.availability.map(availabilityRow)
       )
     }
 
@@ -830,6 +831,15 @@ object webapp {
         div(cls  := "chart-x", span(Clock.hourMinute(series.fromMs)), span(Clock.hourMinute(series.toMs)))
       )
     }
+
+    private def availabilityRow(series: Availability): HtmlElement =
+      div(
+        cls   := "row availability",
+        title := s"Tarka status page checks, ${Clock.hourMinute(series.fromMs)} to ${Clock.hourMinute(series.toMs)}",
+        span(cls := "row-label", "Uptime"),
+        div(cls  := "checks", series.checks.map(c => span(cls := c.fold("")(_.toString.toLowerCase)))),
+        span(cls := "row-value", series.dayPercent.map(Wording.percent(_)))
+      )
 
     private def barRow(label: String, kind: String, percent: Double): HtmlElement =
       row(

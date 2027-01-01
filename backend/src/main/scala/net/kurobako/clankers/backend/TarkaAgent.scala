@@ -11,6 +11,7 @@ import fs2.io.file.Path
 import java.net.URI
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import net.kurobako.clankers.shared.*
@@ -82,6 +83,28 @@ object TarkaAgent extends TarkaAgent {
       )
   }
 
+  case class Monitor(id: Long, name: String) derives ReadWriter
+
+  case class MonitorGroup(monitorList: List[Monitor] = Nil) derives ReadWriter
+
+  case class StatusPage(publicGroupList: List[MonitorGroup]) derives ReadWriter {
+    def monitor(name: String): Option[Long] = publicGroupList.flatMap(_.monitorList).find(_.name == name).map(_.id)
+  }
+
+  case class Beat(status: Int, time: String) derives ReadWriter {
+    def atMs: Option[Long] =
+      Try(LocalDateTime.parse(time.replace(' ', 'T')).toInstant(ZoneOffset.UTC).toEpochMilli).toOption
+
+    def health: Health = status match {
+      case 0 => Health.Down
+      case 1 => Health.Up
+      case _ => Health.Degraded
+    }
+  }
+
+  case class Beats(heartbeatList: Map[String, List[Beat]], uptimeList: Map[String, Double] = Map.empty)
+      derives ReadWriter
+
   case class Slice(fromMs: Long, toMs: Long, inputTokens: Long, cachedTokens: Long, outputTokens: Long)
       derives ReadWriter {
     def shareWithin(startMs: Long, endMs: Long): Double =
@@ -101,10 +124,10 @@ object TarkaAgent extends TarkaAgent {
 
   case class Reading(inputTokens: Long, cachedTokens: Long, outputTokens: Long, joinedMs: Long, atMs: Long)
 
-  private val HourMs         = 3600000L
-  private val UnmergedMs     = 24L * HourMs
-  private val ThroughputMs   = 300000L
-  private val ThroughputSize = 72
+  private val HourMs     = 3600000L
+  private val UnmergedMs = 24L * HourMs
+  private val BucketMs   = 300000L
+  private val Buckets    = 72
 
   private def hourly(slices: Vector[Slice], beforeMs: Long): Vector[Slice] =
     slices.foldLeft(Vector.empty[Slice]) { (done, next) =>
@@ -194,18 +217,37 @@ object TarkaAgent extends TarkaAgent {
   }
 
   def throughput(slices: Vector[Slice], readMs: Long): Throughput = {
-    val startMs = readMs - ThroughputSize * ThroughputMs
-    val rates   = List.tabulate(ThroughputSize) { bucket =>
-      val fromMs = startMs + bucket * ThroughputMs
+    val startMs = readMs - Buckets * BucketMs
+    val rates   = List.tabulate(Buckets) { bucket =>
+      val fromMs = startMs + bucket * BucketMs
       Option.when(slices.headOption.exists(_.fromMs <= fromMs)) {
-        val tokens = slices.map(s => s.outputTokens * s.shareWithin(fromMs, fromMs + ThroughputMs)).sum
-        tokens / (ThroughputMs / 1000.0)
+        val tokens = slices.map(s => s.outputTokens * s.shareWithin(fromMs, fromMs + BucketMs)).sum
+        tokens / (BucketMs / 1000.0)
       }
     }
     Throughput(startMs, readMs, rates)
   }
 
-  def pools(ledger: Ledger, workspace: Workspace, nowMs: Long): List[Agent.PoolUsage] = {
+  // the status page checks every 5 minutes, so a check stands until the next one is due
+  def availability(beats: List[Beat], dayRatio: Option[Double], readMs: Long): Availability = {
+    val timed   = beats.flatMap(beat => beat.atMs.map(_ -> beat.health))
+    val startMs = readMs - Buckets * BucketMs
+    val checks  = List.tabulate(Buckets) { bucket =>
+      val fromMs = startMs + bucket * BucketMs
+      val within = timed.filter((at, _) => at >= fromMs && at < fromMs + BucketMs)
+      val stands =
+        if (within.nonEmpty) within else timed.filter((at, _) => at < fromMs && fromMs - at < BucketMs).takeRight(1)
+      stands.map(_._2).maxByOption(_.ordinal)
+    }
+    Availability(startMs, readMs, checks, dayRatio.map(ratio => PoolProgress.roundTenth(ratio * 100.0)))
+  }
+
+  def pools(
+      ledger: Ledger,
+      workspace: Workspace,
+      nowMs: Long,
+      availability: Option[Availability] = None
+  ): List[Agent.PoolUsage] = {
     val joined  = Instant.ofEpochMilli(ledger.joinedMs).atOffset(ZoneOffset.UTC)
     val cycle   = Agent.monthlyPeriod(joined, nowMs)
     val startMs = cycle.start.toEpochMilli
@@ -223,7 +265,8 @@ object TarkaAgent extends TarkaAgent {
           spend(ledger.slices, startMs, endMs, tarka).copy(
             monthlyFeeUSD = workspace.monthlyFeeUSD,
             trend = trend(ledger.slices, startMs, endMs, nowMs),
-            seats = workspace.seatStatus(nowMs)
+            seats = workspace.seatStatus(nowMs),
+            availability = availability
           )
         )
       ),
@@ -289,6 +332,8 @@ class TarkaAgent extends Agent {
   override val defaultModel: String = "deepseek-v4.1-flash"
 
   private val ConsoleUrl = "https://tarkahq.com"
+  private val StatusUrl  = "https://status.tarkahq.com/api/status-page"
+  private val StatusSlug = "platform"
   private val CookieFile = "tarka-cookies.txt"
   private val LedgerFile = "tarka-usage.json"
   private val ScopeFile  = "tarka-workspace"
@@ -307,25 +352,44 @@ class TarkaAgent extends Agent {
   private def consoleUrl(account: Account, profileDir: Path): String =
     buildEnv(account, profileDir).get("TARKA_CONSOLE_URL").fold(ConsoleUrl)(_.stripSuffix("/"))
 
+  private def curl(url: String, options: List[String]): IO[ProcessRunner.Result] = {
+    val args = List("-sS", "--max-time", "15", "-A", "clankers") ::: options ::: List("-w", "\n%{http_code}", url)
+    ProcessRunner.run(ProcessRunner.Command("curl", args), timeout = 20.seconds)
+  }
+
+  private def parse[A: Reader](url: String, res: ProcessRunner.Result, hint: String): IO[A] = {
+    val path                = URI.create(url).getPath
+    val (body, status)      = res.stdout.splitAt(res.stdout.lastIndexOf('\n').max(0))
+    def failed(why: String) = IO.raiseError[A](IllegalStateException(s"$path $why"))
+    if (res.exitCode != 0) failed(s"failed: ${res.stderr.trim.take(200)}")
+    else if (status.trim != "200") failed(s"returned HTTP ${status.trim}$hint")
+    else
+      decode[A](body).fold {
+        val keys = Try(ujson.read(body)).toOption.flatMap(_.objOpt).fold("none")(_.keys.mkString(", "))
+        failed(s"returned an unexpected reply with keys: $keys")
+      }(IO.pure(_))
+  }
+
   private def get[A: Reader](url: String, jar: Path, workspaceId: Option[String]): IO[A] =
     requests.lock.surround {
-      val args  = List("-sS", "--max-time", "15", "-A", "clankers", "-b", jar.toString, "-c", jar.toString)
       val scope = workspaceId.toList.flatMap(id => List("-H", s"x-tarka-workspace: $id"))
-      val curl  = ProcessRunner.Command("curl", args ::: scope ::: List("-w", "\n%{http_code}", url))
-      ProcessRunner.run(curl, timeout = 20.seconds)
+      curl(url, List("-b", jar.toString, "-c", jar.toString) ::: scope)
         .flatTap(_ => Files[IO].setPosixPermissions(jar, Store.DataPermissions).attempt)
-    }.flatMap { res =>
-      val path                = URI.create(url).getPath
-      val (body, status)      = res.stdout.splitAt(res.stdout.lastIndexOf('\n').max(0))
-      def failed(why: String) = IO.raiseError[A](IllegalStateException(s"$path $why"))
-      if (res.exitCode != 0) failed(s"failed: ${res.stderr.trim.take(200)}")
-      else if (status.trim != "200") failed(s"returned HTTP ${status.trim}, the session cookie may have expired")
-      else
-        decode[A](body).fold {
-          val keys = Try(ujson.read(body)).toOption.flatMap(_.objOpt).fold("none")(_.keys.mkString(", "))
-          failed(s"returned an unexpected reply with keys: $keys")
-        }(IO.pure(_))
-    }
+    }.flatMap(parse[A](url, _, ", the session cookie may have expired"))
+
+  private def public[A: Reader](url: String): IO[A] = curl(url, List("--compressed")).flatMap(parse[A](url, _, ""))
+
+  private def readAvailability(nowMs: Long): IO[Option[Availability]] = {
+    val name = s"Tarka Inference / chat/$defaultModel"
+    val read = for {
+      page  <- public[TarkaAgent.StatusPage](s"$StatusUrl/$StatusSlug")
+      id    <- IO.fromOption(page.monitor(name))(IllegalStateException(s"the status page has no '$name'"))
+      beats <- public[TarkaAgent.Beats](s"$StatusUrl/heartbeat/$StatusSlug")
+    } yield beats.heartbeatList.get(id.toString).map(
+      TarkaAgent.availability(_, beats.uptimeList.get(s"${id}_24"), nowMs)
+    )
+    read.handleErrorWith(e => io.warn(s"Could not read the Tarka status page: ${e.getMessage}").as(None))
+  }
 
   private def workspace(
       account: Account,
@@ -421,8 +485,9 @@ class TarkaAgent extends Agent {
           atMs = now
         )
       )
-      _ <- Store.writeAtomically(ledgerFile, write(ledger))
-    } yield TarkaAgent.pools(ledger, found, now)
+      _            <- Store.writeAtomically(ledgerFile, write(ledger))
+      availability <- readAvailability(now)
+    } yield TarkaAgent.pools(ledger, found, now, availability)
   }
 
   override def discoverUsage(account: Account, profileDir: Path): IO[List[PoolUsage]] =

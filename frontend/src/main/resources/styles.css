@@ -122,6 +122,12 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .track { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }
 .fill { height: 100%; width: var(--w); border-radius: 5px; background: var(--accent); }
 .fill.time { background: var(--neutral); }
+.availability { margin-top: auto; }
+.checks { display: flex; height: 14px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.checks span { flex: 1; }
+.checks .up { background: var(--green-text); }
+.checks .degraded { background: var(--amber-text); }
+.checks .down { background: #e5534b; }
 .spark { display: block; width: 100%; height: 36px; }
 .chart { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 6px; font-size: 11px; color: var(--muted); }
 .chart-y { display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 1; }

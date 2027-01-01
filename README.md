@@ -77,7 +77,8 @@ be made read-only. Write it to `data/profiles/<id>/api-credits.json`, with any r
 ## Tarka
 
 A Tarka Unlimited seat has no quota window, so its cards show the tokens used, what they would have cost at Tarka's
-pay-as-you-go rate and at DeepSeek's list price, and a chart of output tokens per second. Tarka's command-line tool and API keys report
+pay-as-you-go rate and at DeepSeek's list price, a chart of output tokens per second, and the model's uptime from
+[Tarka's status page](https://status.tarkahq.com/status/platform). Tarka's command-line tool and API keys report
 neither the slots nor cache hits, so Clankers reads the web console's billing endpoint with your session cookie.
 
 Sign in to `tarkahq.com/console` in a private window. In the developer tools, open the Network tab, right-click the
